@@ -1104,7 +1104,7 @@
       </div>
       <div class="auth-card">
         <h2 id="authTitle">Criar seu jogador</h2>
-        <p style="margin:-4px 0 8px;font-size:12px;opacity:.6">v25 — lobby com ponte entre canais e leitura reserva na porta 443: quem está só num canal enxerga quem está só no outro; online entre redes diferentes, com relay automático</p>
+        <p style="margin:-4px 0 8px;font-size:12px;opacity:.6">v26 — mesa privada descoberta pelo lobby (sem depender de tópico dinâmico): procura de até 45s repetindo o pedido nos dois canais, com leitura rápida do canal 443 durante a procura; online entre redes diferentes, com relay automático</p>
         <p class="auth-sub" id="authSub">Nenhum jogador cadastrado ainda — esta é a versão limpa, para começar do zero. Crie seu usuário com senha, país e cor do avatar: você nasce com <b>0 pontos</b>, só o <b>taco inicial</b> e o <b>rank inicial</b>, sem nenhum título.</p>
         <div class="profile-list" id="profileList" style="display:none"></div>
         <form class="login-pass" id="loginPassForm" aria-label="Senha do jogador">
@@ -1145,7 +1145,7 @@
           <p class="form-error" id="regError" role="alert"></p>
           <button class="btn-big" type="submit">Criar conta e entrar</button>
         </form>
-        <p class="local-note">Conta local: usuário, senha e progresso ficam salvos <b>neste aparelho</b> (navegador), sem servidor — não é uma conta online e a senha não sincroniza entre aparelhos. Guarde bem a senha: sem servidor, não há recuperação por e-mail. Cada jogador tem seu próprio progresso. <span style="opacity:.55">v25 — lobby com ponte entre canais + leitura reserva (porta 443) e online entre redes diferentes, com relay automático (2 aparelhos)</span></p>
+        <p class="local-note">Conta local: usuário, senha e progresso ficam salvos <b>neste aparelho</b> (navegador), sem servidor — não é uma conta online e a senha não sincroniza entre aparelhos. Guarde bem a senha: sem servidor, não há recuperação por e-mail. Cada jogador tem seu próprio progresso. <span style="opacity:.55">v26 — mesa privada pelo lobby + ponte entre canais e leitura reserva (porta 443); online entre redes diferentes, com relay automático (2 aparelhos)</span></p>
         <footer class="assinatura"><span class="diamante" aria-hidden="true"></span><span>By Profº Samuel Vieira de Assunção</span><span class="diamante" aria-hidden="true"></span></footer>
       </div>
     </div>
@@ -1336,6 +1336,7 @@
             </div>
             <div id="sigPrivResult"></div>
             <div class="net-status" id="sigPrivStatus" role="status"></div>
+            <div id="sigPrivDiag" aria-live="polite"></div>
           </div>
         </div>
 
@@ -8157,6 +8158,20 @@ function netRenderTray(){
    tem reserva por HTTPS comum (polling), que atravessa redes
    onde nem o WebSocket do ntfy passa — foi o que isolou o PC
    (só 443) do celular no 4G (só MQTT) no teste da v24.
+   Na v26 a mesa privada não depende mais de tópico dinâmico
+   por código (assinar tópico novo no ntfy derrubava o
+   WebSocket para reassinar e a leitura reserva não olhava
+   para trás, então o anúncio do host podia passar batido
+   dentro do timeout de 15s — foi o "não achei nenhuma mesa"
+   do celular no 4G com o código certo): a descoberta vai
+   pelo tópico geral do lobby, que os dois já assinam desde
+   o início, com o código apenas hasheado (priv-hello /
+   priv-announce); a resposta do host vai direto para a
+   caixa de entrada de quem procura. O tópico dinâmico
+   antigo continua como reserva para aparelho ainda na v25.
+   A procura dura até 45s repetindo o pedido, e a leitura
+   reserva do 443 acelera para ~3,5s enquanto procura (ou
+   enquanto a mesa privada está aberta esperando).
    O jogo em si
    roda entre os dois aparelhos — direto quando a rede permite,
    via relay TURN quando o NAT/CGNAT bloqueia (v23).
@@ -8328,6 +8343,22 @@ function sigNormalizeCode(text){
   return String(text||"").toUpperCase().split("").filter(function(ch){
     return SIG_CODE_ALPHABET.indexOf(ch)!==-1;
   }).join("").slice(0,5);
+}
+/* Hash do código da mesa privada (v26): a descoberta anda pelo
+   tópico geral do lobby sem expor o código em texto puro —
+   só quem recebeu o código reconhece o hash. Determinístico:
+   os dois aparelhos calculam o mesmo valor. */
+function sigPrivHash(code){
+  var str="sinuca-priv:"+String(code||"");
+  var h1=0xdeadbeef, h2=0x41c6ce57, i, ch;
+  for (i=0;i<str.length;i++){
+    ch=str.charCodeAt(i);
+    h1=Math.imul(h1^ch,2654435761);
+    h2=Math.imul(h2^ch,1597334677);
+  }
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+  h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return (h2>>>0).toString(36)+(h1>>>0).toString(36);
 }
 /*SIG-CORE-END*/
 
@@ -8662,10 +8693,21 @@ function sigNtfyPublish(topic, payload, mid, keepalive){
    Roda sempre: a cada 6s sem o WebSocket do 443, a cada 20s com
    ele (pega também WebSocket "vivo" mas mudo). Duplicatas caem
    na deduplicação por _mid. */
+/* Ritmo da leitura reserva: normal é 6s sem o WebSocket do
+   443 e 20s com ele, mas durante a procura de mesa privada
+   (ou com a mesa privada aberta, ou esperando sentar) 20s é
+   tempo demais — a resposta do host ficava guardada no ntfy
+   e a procura desistia antes da próxima leitura (v26). */
+function sigNtfyPollInterval(){
+  if (sig.privSearch && sig.privSearch.state==="searching") return 3500;
+  if (sig.myTable && sig.myTable.priv && sig.myTable.state==="open") return 3500;
+  if (sig.joinPending && sig.joinPending.state==="waiting") return 4000;
+  return sig.ntfyOnline ? 20000 : 6000;
+}
 function sigScheduleNtfyPoll(delay){
   if (!sig.started) return;
   if (sig.ntfyPollTimer){ clearTimeout(sig.ntfyPollTimer); sig.ntfyPollTimer=null; }
-  var d=(typeof delay==="number") ? delay : (sig.ntfyOnline ? 20000 : 6000);
+  var d=(typeof delay==="number") ? delay : sigNtfyPollInterval();
   sig.ntfyPollTimer=setTimeout(function(){
     sig.ntfyPollTimer=null;
     sigNtfyPoll();
@@ -8673,7 +8715,8 @@ function sigScheduleNtfyPoll(delay){
 }
 function sigNtfyPoll(){
   if (!sig.started) return;
-  if (sig.ntfyPollBusy || typeof fetch==="undefined"){ sigScheduleNtfyPoll(); return; }
+  if (sig.ntfyPollBusy){ sigScheduleNtfyPoll(800); return; }
+  if (typeof fetch==="undefined"){ sigScheduleNtfyPoll(); return; }
   Object.keys(sig.wantTopics).forEach(function(t){ sig.ntfyTopics[sigNtfyTopic(t)]=true; });
   var topics=Object.keys(sig.ntfyTopics);
   if (!topics.length){ sigScheduleNtfyPoll(); return; }
@@ -8701,8 +8744,8 @@ function sigNtfyPoll(){
         var topic=sigTopicFromNtfy(data.topic);
         if (topic) sigOnBrokerMessage(topic, data.message, "ntfy", data.time);
       });
-      sig.ntfyPollCursor=Math.max(sig.ntfyPollCursor,
-        maxTime || (Math.floor(Date.now()/1000)-10));
+      sig.ntfyPollCursor=Math.max(sig.ntfyPollCursor, maxTime,
+        Math.floor(Date.now()/1000)-10);
       sigUpdateState();
       if (!wasAlive) sigAnnounceNow(true); /* canal 443 voltou: me anuncio nele */
       sigRenderSoon();
@@ -8717,8 +8760,38 @@ function sigNtfyPoll(){
   }
 }
 
-/* assinar um tópico novo (mesa privada) nos dois transportes;
-   no ntfy isso reconecta o WebSocket com a lista atualizada */
+/* Ao começar a procurar (ou abrir) uma mesa privada, relê o
+   canal 443 olhando ~2min para trás: o anúncio do host pode
+   já estar guardado no ntfy de antes da procura começar, e
+   sem isso ele só apareceria no próximo anúncio (v26).
+   Duplicatas caem na deduplicação por _mid e replay velho é
+   filtrado por idade na chegada. */
+function sigNtfyPollLookback(sec){
+  var target=Math.floor(Date.now()/1000)-(sec||120);
+  if (!sig.ntfyPollCursor || sig.ntfyPollCursor>target) sig.ntfyPollCursor=target;
+  sigScheduleNtfyPoll(0);
+}
+/* Tópicos dinâmicos de códigos antigos saem da lista: sem
+   poda, cada procura nova inchava a URL do ntfy (WebSocket e
+   polling) até ela poder falhar. Ficam só o da mesa aberta e
+   o da procura atual. */
+function sigPrunePrivTopics(){
+  var keep={};
+  if (sig.myTable && sig.myTable.priv && sig.myTable.code)
+    keep[sigPrivTopic(sig.myTable.code)]=true;
+  if (sig.privSearch && sig.privSearch.code)
+    keep[sigPrivTopic(sig.privSearch.code)]=true;
+  Object.keys(sig.wantTopics).forEach(function(t){
+    if (t.indexOf("sinuca-clube-v1/priv/")===0 && !keep[t]){
+      delete sig.wantTopics[t];
+      delete sig.ntfyTopics[sigNtfyTopic(t)];
+    }
+  });
+}
+
+/* assinar um tópico novo (mesa privada, reserva v25) nos dois
+   transportes; no ntfy isso reconecta o WebSocket com a lista
+   atualizada */
 function sigSubscribe(topics){
   var fresh=[];
   topics.forEach(function(t){
@@ -8797,10 +8870,15 @@ function sigBridgeMessage(topic, msg, via, senderId){
     : (sig.mqttOnline && sig.ws && sig.ws.readyState===1);
   if (!canSend) return;
   var now=Date.now();
-  var presenceLike=(msg.k==="hi" || msg.k==="priv-hi" || msg.k==="priv-hello");
+  var presenceLike=(msg.k==="hi" || msg.k==="priv-announce" || msg.k==="priv-hello");
   if (presenceLike){
+    /* priv-hello é o pedido de descoberta: atravessa mesmo se
+       quem procura já foi visto no canal de destino (a presença
+       dele pode ter passado e o pedido, não) — só respeita o
+       limite de 12s abaixo. priv-hi/priv-busy nem entram aqui:
+       são raros e sempre atravessam. */
     var seenDest=(via==="mqtt") ? sig.lastViaNtfy[senderId] : sig.lastViaMqtt[senderId];
-    if (seenDest && now-seenDest<20000) return;
+    if (msg.k!=="priv-hello" && seenDest && now-seenDest<20000) return;
     var key=topic+"|"+msg.k+"|"+senderId;
     /* mesa abriu/fechou: atravessa na hora, sem esperar o limite */
     var tid=(msg.k==="hi" && msg.table) ? String(msg.table.tid||"") : "";
@@ -8831,8 +8909,10 @@ function sigStartTimers(){
     if (sigUpdateState()) sigRender();
     if (sig.state==="online"){
       sigAnnounceNow(false);
-      if (sig.myTable && sig.myTable.priv && sig.myTable.state==="open")
+      if (sig.myTable && sig.myTable.priv && sig.myTable.state==="open"){
+        sigPublish(SIG_LOBBY_TOPIC, sigPrivAnnounceMsg(), {ntfyMinInterval:12000});
         sigPublish(sigPrivTopic(sig.myTable.code), sigPrivHiMsg(), {ntfyMinInterval:12000});
+      }
     }
     if (sig.mqttOnline && sig.ws){
       if (Date.now()-sig.mqttLastRecv>70000){ try{ sig.ws.close(); }catch(e){} }
@@ -8882,9 +8962,32 @@ function sigAnnounceNow(force){
 }
 function sigPrivHiMsg(){
   var info=netMyInfo();
-  return {k:"priv-hi", from:sig.myId,
+  return {k:"priv-hi", from:sig.myId, ph:sig.myTable.ph,
     host:{name:info.name, cc:info.code, cls:info.classIdx, rating:info.rating, color:info.color},
     room:{name:sig.myTable.room.name, bestOf:sig.myTable.room.bestOf, bet:sig.myTable.room.betSuggest}};
+}
+/* Anúncio da mesa privada no tópico geral do lobby (v26): só o
+   hash do código, sem nome nem dados da mesa — quem tem o
+   código reconhece e pede os dados; o resto do lobby só vê um
+   hash que não sabe de qual mesa é. */
+function sigPrivAnnounceMsg(){
+  return {k:"priv-announce", from:sig.myId, ph:sig.myTable.ph};
+}
+/* Resposta do host a quem procura: direto na caixa de entrada
+   do convidado (que ele já assina desde o início, sem tópico
+   dinâmico) e também no tópico antigo, para convidado ainda
+   na v25. Vai pelos dois canais, sem esperar o ritmo do ntfy. */
+function sigPrivRespond(guestId){
+  if (!sig.myTable || !/^[a-z0-9]{6,24}$/.test(guestId||"")) return;
+  var msg=sigPrivHiMsg();
+  sigPublish(sigInboxTopic(guestId), msg, {forceNtfy:true});
+  sigPublish(sigPrivTopic(sig.myTable.code), msg, {forceNtfy:true});
+}
+function sigPrivRespondBusy(guestId){
+  if (!sig.myTable || !/^[a-z0-9]{6,24}$/.test(guestId||"")) return;
+  var msg={k:"priv-busy", from:sig.myId, ph:sig.myTable.ph};
+  sigPublish(sigInboxTopic(guestId), msg, {forceNtfy:true});
+  sigPublish(sigPrivTopic(sig.myTable.code), msg, {forceNtfy:true});
 }
 
 /* ---------- mensagens do lobby / caixa de entrada / mesa privada ---------- */
@@ -8918,8 +9021,8 @@ function sigOnBrokerMessage(topic, payload, via, serverTime){
      (presença velha nem ressuscita jogador que já saiu) */
   if (via==="ntfy" && serverTime){
     var ageSec=Date.now()/1000-serverTime;
-    if (ageSec>180) return;
-    if ((msg.k==="hi" || msg.k==="priv-hi") && ageSec>45) return;
+    if (ageSec>90) return;
+    if ((msg.k==="hi" || msg.k==="priv-hi" || msg.k==="priv-announce") && ageSec>45) return;
   }
   var senderId=msg.from||msg.id;
   if (senderId && senderId!==sig.myId){
@@ -8933,6 +9036,9 @@ function sigOnBrokerMessage(topic, payload, via, serverTime){
     if (!msg._br) sigBridgeMessage(topic, msg, via, senderId);
   }
   if (topic===SIG_LOBBY_TOPIC){
+    /* descoberta de mesa privada anda pelo lobby (v26) */
+    if (msg.k==="priv-hello" || msg.k==="priv-announce" ||
+        msg.k==="priv-hi" || msg.k==="priv-busy"){ sigOnPriv(null, msg); return; }
     if (sig.presence.ingest(msg, Date.now())) sigRenderSoon();
     return;
   }
@@ -8943,6 +9049,10 @@ function sigOnBrokerMessage(topic, payload, via, serverTime){
 }
 function sigOnInbox(msg){
   if (!/^[a-z0-9]{6,24}$/.test(msg.from||"") || msg.from===sig.myId) return;
+  /* mesa privada: pedido direto ao host e resposta ao convidado */
+  if (msg.k==="priv-hello" || msg.k==="priv-hi" || msg.k==="priv-busy"){
+    sigOnPriv(null, msg); return;
+  }
   if (msg.k==="sit") sigOnSitRequest(msg);
   else if (msg.k==="offer") sigOnOffer(msg);
   else if (msg.k==="answer") sigOnAnswer(msg);
@@ -8981,24 +9091,47 @@ function sigOnInbox(msg){
   }
 }
 function sigOnPriv(code, msg){
-  if (msg.from===sig.myId) return;
-  /* sou o host desta mesa privada */
-  if (sig.myTable && sig.myTable.priv && sig.myTable.code===code){
+  if (!msg || msg.from===sig.myId) return;
+  var ph=(typeof msg.ph==="string") ? msg.ph : null;
+  /* sou o host desta mesa privada (casa pelo código no tópico
+     antigo ou pelo hash no lobby/caixa de entrada) */
+  if (sig.myTable && sig.myTable.priv &&
+      (code ? sig.myTable.code===code : (ph && ph===sig.myTable.ph))){
     if (msg.k==="priv-hello"){
-      if (sig.myTable.state==="open") sigPublish(sigPrivTopic(code), sigPrivHiMsg());
-      else sigPublish(sigPrivTopic(code), {k:"priv-busy", from:sig.myId});
-    } else if (msg.k==="priv-hi" && sig.myTable.state==="open" && sig.myTable.codeCollisions<3){
+      if (sig.myTable.state==="open") sigPrivRespond(msg.from);
+      else sigPrivRespondBusy(msg.from);
+    } else if ((msg.k==="priv-announce" || msg.k==="priv-hi") &&
+               sig.myTable.state==="open" && sig.myTable.codeCollisions<3){
       /* outro host com o mesmo código: troco o meu */
       sig.myTable.codeCollisions++;
       sig.myTable.code=sigNewCode();
+      sig.myTable.ph=sigPrivHash(sig.myTable.code);
       sigSubscribe([sigPrivTopic(sig.myTable.code)]);
+      sigPrunePrivTopics();
+      sigPublish(SIG_LOBBY_TOPIC, sigPrivAnnounceMsg(), {forceNtfy:true});
+      sigPublish(sigPrivTopic(sig.myTable.code), sigPrivHiMsg(), {forceNtfy:true});
       sig.hostNote="O código foi trocado automaticamente (outra mesa usava o mesmo). Passe o código novo para o seu amigo.";
       sigRender();
     }
     return;
   }
   /* estou procurando esta mesa privada */
-  if (sig.privSearch && sig.privSearch.code===code){
+  if (sig.privSearch &&
+      (code ? sig.privSearch.code===code : (ph && ph===sig.privSearch.ph))){
+    if (msg.k==="priv-announce" && sig.privSearch.state==="searching" &&
+        /^[a-z0-9]{6,24}$/.test(msg.from||"")){
+      /* achei o host pelo anúncio no lobby: peço os dados direto
+         na caixa dele (e o hello repetido continua como reserva) */
+      var firstSeen=sig.privSearch.hostId!==msg.from;
+      sig.privSearch.hostId=msg.from;
+      sigPublish(sigInboxTopic(msg.from),
+        {k:"priv-hello", from:sig.myId, ph:sig.privSearch.ph}, {forceNtfy:true});
+      if (firstSeen){
+        sigSetPrivStatus("Achei uma mesa aberta com esse código — pedindo os dados ao host…","");
+        sigRender();
+      }
+      return;
+    }
     if (msg.k==="priv-hi" && sig.privSearch.state==="searching"){
       var host=msg.host||{}, room=msg.room||{};
       sig.privSearch.state="found";
@@ -9062,19 +9195,23 @@ function sigCreateTable(room, priv){
   if (sig.state!=="online"){ sigEnsureStarted(); sigLobbyOfflineModal(); return; }
   if (net && !net.connected) netCleanupConnection();
   sigClearJoinPending();
+  var privCode=priv?sigNewCode():null;
   sig.myTable={
     tid:sigNewId(),
     room:{name:String(room.name||"Mesa").slice(0,32)||"Mesa",
           bestOf:[1,3,5,7].indexOf(room.bestOf)!==-1?room.bestOf:3,
           betSuggest:Math.max(0,Math.floor(+(room.bet!=null?room.bet:room.betSuggest)||0))},
-    priv:!!priv, code:priv?sigNewCode():null,
+    priv:!!priv, code:privCode, ph:priv?sigPrivHash(privCode):null,
     state:"open", guestId:null, guestName:null, codeCollisions:0
   };
   sig.hostNote="";
   sigSetJoinStatus("","");
   if (priv){
     sigSubscribe([sigPrivTopic(sig.myTable.code)]);
-    sigPublish(sigPrivTopic(sig.myTable.code), sigPrivHiMsg());
+    sigPrunePrivTopics();
+    sigPublish(SIG_LOBBY_TOPIC, sigPrivAnnounceMsg(), {forceNtfy:true});
+    sigPublish(sigPrivTopic(sig.myTable.code), sigPrivHiMsg(), {forceNtfy:true});
+    sigNtfyPollLookback(120); /* pega hello que já esteja guardado no 443 */
   }
   sigAnnounceNow();
   sigRender();
@@ -9085,6 +9222,7 @@ function sigCreateTable(room, priv){
 function sigCloseTable(note){
   if (!sig.myTable) return;
   sig.myTable=null;
+  sigPrunePrivTopics();
   sig.hostNote=note||"";
   sigAnnounceNow();
   sigRender();
@@ -9312,21 +9450,50 @@ function sigPrivSearchStart(){
   }
   if (sig.state!=="online"){ sigEnsureStarted(); sigLobbyOfflineModal(); return; }
   sigPrivSearchStop();
-  sig.privSearch={code:code, state:"searching", hostId:null, host:null, room:null,
-                  timer:null, helloTimer:null};
-  sigSubscribe([sigPrivTopic(code)]);
-  sigSetPrivStatus("Procurando a mesa do código "+code+"…","");
-  function hello(){ sigPublish(sigPrivTopic(code), {k:"priv-hello", from:sig.myId}, {ntfyMinInterval:9000}); }
+  sig.privSearch={code:code, ph:sigPrivHash(code), state:"searching",
+                  hostId:null, host:null, room:null,
+                  timer:null, helloTimer:null,
+                  startedAt:Date.now(), statusStage:0};
+  sigSubscribe([sigPrivTopic(code)]); /* reserva para host ainda na v25 */
+  sigPrunePrivTopics();
+  sigNtfyPollLookback(120); /* anúncio do host pode já estar guardado no 443 */
+  sigSetPrivStatus("Procurando a mesa do código "+code+" pelos dois canais do lobby… em rede móvel pode levar alguns segundos (procuro por até 45s, repetindo o pedido).","");
+  function hello(){
+    if (!sig.privSearch || sig.privSearch.state!=="searching") return;
+    /* pedido pelo lobby (hash do código), pelo tópico antigo e,
+       se o host já apareceu no anúncio, direto na caixa dele —
+       sempre pelos dois canais, para atravessar entre redes */
+    sigPublish(SIG_LOBBY_TOPIC,
+      {k:"priv-hello", from:sig.myId, ph:sig.privSearch.ph}, {ntfyMinInterval:5000});
+    sigPublish(sigPrivTopic(code),
+      {k:"priv-hello", from:sig.myId, ph:sig.privSearch.ph}, {ntfyMinInterval:9000});
+    if (sig.privSearch.hostId)
+      sigPublish(sigInboxTopic(sig.privSearch.hostId),
+        {k:"priv-hello", from:sig.myId, ph:sig.privSearch.ph}, {ntfyMinInterval:6000});
+    /* status honesto conforme o tempo passa */
+    var elapsed=Date.now()-sig.privSearch.startedAt;
+    var stage=elapsed>=30000?2:(elapsed>=15000?1:0);
+    if (stage>sig.privSearch.statusStage){
+      sig.privSearch.statusStage=stage;
+      if (sig.privSearch.hostId)
+        sigSetPrivStatus("O host da mesa "+code+" apareceu, mas a resposta dele ainda não chegou — continuo pedindo pelos dois canais…","");
+      else if (stage===1)
+        sigSetPrivStatus("Ainda procurando a mesa "+code+"… se um dos aparelhos estiver só no canal 443 ou no 4G, a descoberta pode demorar um pouco. Confira se o host mantém o jogo aberto na mesa privada.","");
+      else
+        sigSetPrivStatus("Últimos segundos de procura da mesa "+code+"… confira as letras do código com o host.","");
+      sigRender();
+    }
+  }
   hello();
   sig.privSearch.helloTimer=setInterval(hello, 3000);
   sig.privSearch.timer=setTimeout(function(){
     if (sig.privSearch && sig.privSearch.state==="searching"){
       sig.privSearch.state="notfound";
       if (sig.privSearch.helloTimer){ clearInterval(sig.privSearch.helloTimer); sig.privSearch.helloTimer=null; }
-      sigSetPrivStatus("Não achei nenhuma mesa aberta com esse código. Confira as letras e se o host mantém o jogo aberto na mesa privada.","err");
+      sigSetPrivStatus("Não achei nenhuma mesa aberta com esse código em 45s de procura pelos dois canais. Confira as letras, se o host mantém o jogo aberto na mesa privada e se os dois aparelhos estão na mesma versão (v26) — o diagnóstico de canais logo abaixo ajuda a comparar os dois.","err");
       sigRender();
     }
-  }, 15000);
+  }, 45000);
   sigRender();
 }
 function sigPrivSearchStop(){
@@ -9334,6 +9501,7 @@ function sigPrivSearchStop(){
   if (sig.privSearch.timer) clearTimeout(sig.privSearch.timer);
   if (sig.privSearch.helloTimer) clearInterval(sig.privSearch.helloTimer);
   sig.privSearch=null;
+  sigPrunePrivTopics();
 }
 function sigSharePrivate(){
   ensureAudio();
@@ -9405,6 +9573,15 @@ function sigRenderSoon(){
 function sigClassName(cls){
   return CLASSES[Math.max(0,Math.min(CLASSES.length-1,cls|0))].name;
 }
+/* diagnóstico discreto dos canais (dá para fotografar e
+   comparar os dois aparelhos): status do lobby, área do
+   código privado e painel do host da mesa privada */
+function sigDiagHTML(){
+  return '<div style="margin-top:6px;font-size:12px;opacity:.75">Canais do lobby: MQTT '+
+    (sig.mqttOnline?"✓ conectado":"✗ sem conexão")+" · canal 443 "+
+    (sig.ntfyOnline?"✓ conectado":"✗ sem conexão")+" · leitura reserva "+
+    (sigNtfyPollAlive()?"✓ ativa":"✗ inativa")+"</div>";
+}
 function sigRender(){
   var statusBox=netEl("sigStatus");
   if (!statusBox) return;
@@ -9413,10 +9590,7 @@ function sigRender(){
   var onlineCount=players.length+(sig.state==="online"&&currentProfile?1:0);
   /* status da conexão com o lobby + diagnóstico discreto dos
      canais (dá para fotografar e comparar os dois aparelhos) */
-  var diag='<div style="margin-top:6px;font-size:12px;opacity:.75">Canais do lobby: MQTT '+
-    (sig.mqttOnline?"✓ conectado":"✗ sem conexão")+" · canal 443 "+
-    (sig.ntfyOnline?"✓ conectado":"✗ sem conexão")+" · leitura reserva "+
-    (sigNtfyPollAlive()?"✓ ativa":"✗ inativa")+"</div>";
+  var diag=sigDiagHTML();
   var statusHTML="";
   if (sig.state==="online"){
     statusHTML='<div class="net-status show ok"><span class="sig-dot on" aria-hidden="true"></span>'+
@@ -9551,7 +9725,7 @@ function sigRenderHostPanel(){
         (t.room.betSuggest>0?fmtPts(t.room.betSuggest)+" pts":"sem aposta")+
         ". Esta mesa <b>não aparece na lista</b> — passe o código para o seu amigo:</p>"+
         '<div class="priv-code-big" aria-label="Código da mesa privada: '+esc(t.code)+'">'+esc(t.code)+"</div>"+
-        "<p>Ele abre o jogo, entra na aba <b>Online</b>, digita o código em “Entrar com código” e senta. Mantenha esta tela aberta enquanto espera.</p>"+
+        "<p>Ele abre o jogo, entra na aba <b>Online</b>, digita o código em “Entrar com código” e senta. Mantenha esta tela aberta enquanto espera.</p>"+sigDiagHTML()+
         (sig.hostNote?'<p><b>'+esc(sig.hostNote)+"</b></p>":"")+
         '<div class="net-actions">'+
         '<button class="btn primary" id="btnSigCopyCode" type="button">Copiar código</button>'+
@@ -9599,6 +9773,9 @@ function sigRenderPriv(){
       "</div>";
   } else if (s && s.state==="busy"){
     html='<div class="net-status show err">Essa mesa privada já tem jogador ou acabou de fechar. Peça um código novo ao host.</div>';
+  } else if (s && s.state==="searching"){
+    html='<div class="net-actions" style="margin-top:8px">'+
+      '<button class="btn" id="btnSigPrivCancelSearch" type="button">Cancelar procura</button></div>';
   }
   if (box.getAttribute("data-sig")!==html){
     box.setAttribute("data-sig", html);
@@ -9612,6 +9789,18 @@ function sigRenderPriv(){
     });
     var cancel=netEl("btnSigPrivCancelSit");
     if (cancel) cancel.addEventListener("click", sigCancelSit);
+    var cancelSearch=netEl("btnSigPrivCancelSearch");
+    if (cancelSearch) cancelSearch.addEventListener("click", function(){
+      ensureAudio();
+      sigPrivSearchStop();
+      sigSetPrivStatus("Procura cancelada.","");
+      sigRender();
+    });
+  }
+  var diagBox=netEl("sigPrivDiag");
+  if (diagBox){
+    var diag=sigDiagHTML();
+    if (diagBox.innerHTML!==diag) diagBox.innerHTML=diag;
   }
   var st=netEl("sigPrivStatus");
   if (st){
