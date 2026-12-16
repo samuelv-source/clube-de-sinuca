@@ -1104,7 +1104,7 @@
       </div>
       <div class="auth-card">
         <h2 id="authTitle">Criar seu jogador</h2>
-        <p style="margin:-4px 0 8px;font-size:12px;opacity:.6">v24 — lobby reforçado: canal alternativo na porta 443 quando a rede bloqueia o serviço de presença; online entre redes diferentes, com relay automático</p>
+        <p style="margin:-4px 0 8px;font-size:12px;opacity:.6">v25 — lobby com ponte entre canais e leitura reserva na porta 443: quem está só num canal enxerga quem está só no outro; online entre redes diferentes, com relay automático</p>
         <p class="auth-sub" id="authSub">Nenhum jogador cadastrado ainda — esta é a versão limpa, para começar do zero. Crie seu usuário com senha, país e cor do avatar: você nasce com <b>0 pontos</b>, só o <b>taco inicial</b> e o <b>rank inicial</b>, sem nenhum título.</p>
         <div class="profile-list" id="profileList" style="display:none"></div>
         <form class="login-pass" id="loginPassForm" aria-label="Senha do jogador">
@@ -1145,7 +1145,7 @@
           <p class="form-error" id="regError" role="alert"></p>
           <button class="btn-big" type="submit">Criar conta e entrar</button>
         </form>
-        <p class="local-note">Conta local: usuário, senha e progresso ficam salvos <b>neste aparelho</b> (navegador), sem servidor — não é uma conta online e a senha não sincroniza entre aparelhos. Guarde bem a senha: sem servidor, não há recuperação por e-mail. Cada jogador tem seu próprio progresso. <span style="opacity:.55">v24 — lobby com canal alternativo (porta 443) + online entre redes diferentes, com relay automático (2 aparelhos)</span></p>
+        <p class="local-note">Conta local: usuário, senha e progresso ficam salvos <b>neste aparelho</b> (navegador), sem servidor — não é uma conta online e a senha não sincroniza entre aparelhos. Guarde bem a senha: sem servidor, não há recuperação por e-mail. Cada jogador tem seu próprio progresso. <span style="opacity:.55">v25 — lobby com ponte entre canais + leitura reserva (porta 443) e online entre redes diferentes, com relay automático (2 aparelhos)</span></p>
         <footer class="assinatura"><span class="diamante" aria-hidden="true"></span><span>By Profº Samuel Vieira de Assunção</span><span class="diamante" aria-hidden="true"></span></footer>
       </div>
     </div>
@@ -8150,8 +8150,14 @@ function netRenderTray(){
    WebRTC: broker MQTT público via WebSocket seguro e, em
    paralelo, o ntfy.sh na porta 443 (v24) — redes que bloqueiam
    as portas fora do padrão dos brokers ainda alcançam o lobby
-   pelo canal 443, e os dois transportes se encontram porque
-   todo aparelho publica e escuta nos dois. O jogo em si
+   pelo canal 443. Na v25 os canais se encontram de verdade:
+   todo aparelho publica a presença nos DOIS canais, quem
+   recebe num canal republica no outro (ponte com marca de
+   origem e deduplicação, sem loop) e a leitura do canal 443
+   tem reserva por HTTPS comum (polling), que atravessa redes
+   onde nem o WebSocket do ntfy passa — foi o que isolou o PC
+   (só 443) do celular no 4G (só MQTT) no teste da v24.
+   O jogo em si
    roda entre os dois aparelhos — direto quando a rede permite,
    via relay TURN quando o NAT/CGNAT bloqueia (v23).
    - Mesa pública: aparece na lista de quem estiver na aba
@@ -8327,25 +8333,29 @@ function sigNormalizeCode(text){
 
 var SIG_BROKERS=[
   "wss://broker.emqx.io:8084/mqtt",
-  "wss://broker.hivemq.com:8884/mqtt",
   "wss://mqtt.eclipseprojects.io:443/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt",
   "wss://test.mosquitto.org:8081",
   "wss://broker.mqttdashboard.com:8884/mqtt"
 ];
-/* Canal alternativo na porta 443 (v24): os brokers MQTT usam
-   portas fora do padrão (8084/8884/8081), que algumas redes e
-   operadoras bloqueiam — foi o que derrubou o lobby no PC.
-   O ntfy.sh assina via wss://ntfy.sh/<topico>/ws e publica via
-   POST https://ntfy.sh/<topico>, tudo na 443, que atravessa
-   praticamente qualquer rede. Os dois transportes rodam AO
-   MESMO TEMPO em todos os aparelhos (publica nos dois, escuta
-   nos dois, deduplica por _mid): assim ninguém fica isolado
-   num canal só — quem só alcança a 443 encontra quem está no
-   MQTT e vice-versa. Para não estourar o limite de publicações
-   do ntfy, o heartbeat de presença só vai por ele quando o
-   MQTT está fora ou quando há um jogador alcançável só por ele
-   (e aí no máximo a cada 12s); mensagens de mesa (sentar,
-   oferta, resposta, código curto) são raras e vão sempre. */
+/* Canal alternativo na porta 443 (v24/v25): os brokers MQTT
+   usam portas fora do padrão (8084/8884/8081), que algumas
+   redes e operadoras bloqueiam — foi o que derrubou o lobby
+   no PC. O ntfy.sh assina via wss://ntfy.sh/<topico>/ws e
+   publica via POST https://ntfy.sh/<topico>, tudo na 443.
+   No teste real da v24 o PC ficou só no canal 443 e o celular
+   no 4G só no MQTT, e um não viu o outro: a presença de quem
+   estava no MQTT quase não ia para o 443 e a leitura do 443
+   no celular não entregava. Correções da v25:
+   - presença publicada SEMPRE nos dois canais (no 443, no
+     máximo a cada 15s, para respeitar o limite do ntfy);
+   - PONTE: quem recebe uma mensagem num canal republica no
+     outro, com marca _br e deduplicação por _mid (sem loop);
+   - LEITURA RESERVA do 443 por HTTPS comum (GET .../json?
+     poll=1), que funciona mesmo onde o WebSocket do ntfy é
+     bloqueado ou morre em silêncio no 4G.
+   Mensagens de mesa (sentar, oferta, resposta, código curto)
+   são raras e vão sempre pelos dois canais. */
 var SIG_NTFY_BASE="https://ntfy.sh/";
 var SIG_NTFY_WS="wss://ntfy.sh/";
 var SIG_LOBBY_TOPIC="sinuca-clube-v1/lobby";
@@ -8380,6 +8390,7 @@ var sig={
   started:false, offlineSince:0,
   ws:null, brokerIdx:0, packetId:1, mqttOnline:false,
   ntfyWs:null, ntfyOnline:false, ntfyAttempts:0, ntfyResubscribe:false,
+  ntfyPollTimer:null, ntfyPollBusy:false, ntfyPollOkAt:0, ntfyPollCursor:0,
   wantTopics:{}, ntfyTopics:{},
   presence:null,          /* sigPresenceStore */
   myTable:null,           /* {tid, room:{name,bestOf,betSuggest}, priv, code, state:open|connecting, guestId, guestName, codeCollisions} */
@@ -8390,6 +8401,7 @@ var sig={
   attempts:0, everOnline:false,
   mqttLastRecv:0, mqttLastSent:0, ntfyLastRecv:0, ntfyPubFailAt:0,
   lastNtfyPeerAt:0, lastNtfyPub:{}, seenMids:{}, chunkBuf:{}, msgSeq:0,
+  bridgeLast:{}, bridgeTable:{}, lastViaNtfy:{}, lastViaMqtt:{},
   renderSig:"", renderTimer:null, joinStatus:"", joinStatusKind:"",
   hostNote:"", hostNoteKind:"", privStatus:"", privStatusKind:""
 };
@@ -8397,13 +8409,18 @@ sig.presence=sigPresenceStore(sig.myId);
 sig.wantTopics[SIG_LOBBY_TOPIC]=true;
 sig.wantTopics[sigInboxTopic(sig.myId)]=true;
 
-/* estado derivado: online se QUALQUER transporte estiver de pé;
+/* leitura reserva do canal 443 viva? (polling HTTPS recente) */
+function sigNtfyPollAlive(){
+  return !!(sig.ntfyPollOkAt && Date.now()-sig.ntfyPollOkAt<25000);
+}
+/* estado derivado: online se QUALQUER transporte estiver de pé
+   (MQTT, WebSocket do canal 443 ou a leitura reserva dele);
    "failed" só depois de ~25s sem nenhum (e continua tentando
    sozinho em segundo plano, sem o jogador precisar clicar) */
 function sigUpdateState(){
   var prev=sig.state;
   if (!sig.started) sig.state="off";
-  else if (sig.mqttOnline || sig.ntfyOnline){
+  else if (sig.mqttOnline || sig.ntfyOnline || sigNtfyPollAlive()){
     sig.state="online"; sig.everOnline=true; sig.offlineSince=0;
   } else {
     if (!sig.offlineSince) sig.offlineSince=Date.now();
@@ -8427,12 +8444,15 @@ function sigEnsureStarted(){
   sigStartTimers();
   sigConnectMqtt();
   sigConnectNtfy();
+  sigScheduleNtfyPoll(0);
   sigUpdateState();
   sigRender();
 }
 function sigRestartTransports(){
   if (sig.reconnectTimer){ clearTimeout(sig.reconnectTimer); sig.reconnectTimer=null; }
   if (sig.ntfyReconnectTimer){ clearTimeout(sig.ntfyReconnectTimer); sig.ntfyReconnectTimer=null; }
+  if (sig.ntfyPollTimer){ clearTimeout(sig.ntfyPollTimer); sig.ntfyPollTimer=null; }
+  sig.ntfyPollOkAt=0;
   var oldWs=sig.ws, oldNtfy=sig.ntfyWs;
   sig.ws=null; sig.ntfyWs=null;
   sig.mqttOnline=false; sig.ntfyOnline=false;
@@ -8444,6 +8464,7 @@ function sigRestartTransports(){
   sigStartTimers();
   sigConnectMqtt();
   sigConnectNtfy();
+  sigScheduleNtfyPoll(0);
   sigUpdateState();
   sigRender();
 }
@@ -8458,6 +8479,8 @@ function sigStop(){
   sigStopTimers();
   if (sig.reconnectTimer){ clearTimeout(sig.reconnectTimer); sig.reconnectTimer=null; }
   if (sig.ntfyReconnectTimer){ clearTimeout(sig.ntfyReconnectTimer); sig.ntfyReconnectTimer=null; }
+  if (sig.ntfyPollTimer){ clearTimeout(sig.ntfyPollTimer); sig.ntfyPollTimer=null; }
+  sig.ntfyPollOkAt=0;
   var oldWs=sig.ws, oldNtfy=sig.ntfyWs;
   sig.ws=null; sig.ntfyWs=null;
   sig.mqttOnline=false; sig.ntfyOnline=false;
@@ -8510,7 +8533,7 @@ function sigConnectMqtt(){
     sig.ws=null;
     sig.mqttOnline=false;
     if (!sig.started) return;
-    if (!sig.ntfyOnline) sig.presence.clear();
+    if (!sig.ntfyOnline && !sigNtfyPollAlive()) sig.presence.clear();
     sigScheduleMqttReconnect();
     sigUpdateState();
     sigRender();
@@ -8523,8 +8546,9 @@ function sigScheduleMqttReconnect(){
   sig.brokerIdx++;
   if (sig.reconnectTimer) clearTimeout(sig.reconnectTimer);
   /* roda rápido pelos brokers; depois de uma volta completa,
-     espaça — mas nunca desiste enquanto a aba estiver aberta */
-  var delay=(sig.attempts%SIG_BROKERS.length===0) ? 20000 : 1500;
+     espaça um pouco — mas nunca desiste enquanto a aba estiver
+     aberta (v25: volta completa a cada ~8s, não 20s) */
+  var delay=(sig.attempts%SIG_BROKERS.length===0) ? 8000 : 1200;
   sig.reconnectTimer=setTimeout(function(){
     sig.reconnectTimer=null;
     if (sig.started && !sig.mqttOnline) sigConnectMqtt();
@@ -8578,8 +8602,9 @@ function sigConnectNtfy(){
     sig.ntfyWs=null;
     sig.ntfyOnline=false;
     if (!sig.started) return;
-    if (!sig.mqttOnline) sig.presence.clear();
+    if (!sig.mqttOnline && !sigNtfyPollAlive()) sig.presence.clear();
     sigScheduleNtfyReconnect();
+    sigScheduleNtfyPoll(300); /* leitura reserva assume na hora */
     sigUpdateState();
     sigRender();
   }
@@ -8591,7 +8616,7 @@ function sigScheduleNtfyReconnect(){
   if (sig.ntfyResubscribe){ sig.ntfyResubscribe=false; delay=250; }
   else {
     sig.ntfyAttempts++;
-    delay=Math.min(2000*Math.pow(2,Math.min(sig.ntfyAttempts-1,4)), 30000);
+    delay=Math.min(1500*Math.pow(2,Math.min(sig.ntfyAttempts-1,4)), 15000);
   }
   if (sig.ntfyReconnectTimer) clearTimeout(sig.ntfyReconnectTimer);
   sig.ntfyReconnectTimer=setTimeout(function(){
@@ -8629,6 +8654,69 @@ function sigNtfyPublish(topic, payload, mid, keepalive){
   }
 }
 
+/* --- leitura reserva do canal 443 (v25): polling HTTPS ---
+   GET https://ntfy.sh/<topicos>/json?poll=1&since=<unix> devolve
+   as mensagens guardadas, uma por linha (NDJSON). É HTTPS comum
+   na porta 443: atravessa operadora/proxy que bloqueia ou mata
+   o WebSocket do ntfy — era o elo que faltava no celular no 4G.
+   Roda sempre: a cada 6s sem o WebSocket do 443, a cada 20s com
+   ele (pega também WebSocket "vivo" mas mudo). Duplicatas caem
+   na deduplicação por _mid. */
+function sigScheduleNtfyPoll(delay){
+  if (!sig.started) return;
+  if (sig.ntfyPollTimer){ clearTimeout(sig.ntfyPollTimer); sig.ntfyPollTimer=null; }
+  var d=(typeof delay==="number") ? delay : (sig.ntfyOnline ? 20000 : 6000);
+  sig.ntfyPollTimer=setTimeout(function(){
+    sig.ntfyPollTimer=null;
+    sigNtfyPoll();
+  }, d);
+}
+function sigNtfyPoll(){
+  if (!sig.started) return;
+  if (sig.ntfyPollBusy || typeof fetch==="undefined"){ sigScheduleNtfyPoll(); return; }
+  Object.keys(sig.wantTopics).forEach(function(t){ sig.ntfyTopics[sigNtfyTopic(t)]=true; });
+  var topics=Object.keys(sig.ntfyTopics);
+  if (!topics.length){ sigScheduleNtfyPoll(); return; }
+  var since=sig.ntfyPollCursor ? Math.max(0,sig.ntfyPollCursor-2)
+                               : Math.floor(Date.now()/1000)-90;
+  sig.ntfyPollBusy=true;
+  var url=SIG_NTFY_BASE+topics.join(",")+"/json?poll=1&since="+since;
+  try {
+    fetch(url).then(function(r){
+      if (!r || !r.ok) throw new Error("poll "+(r?r.status:"?"));
+      return r.text();
+    }).then(function(text){
+      sig.ntfyPollBusy=false;
+      if (!sig.started) return;
+      var wasAlive=sigNtfyPollAlive();
+      sig.ntfyPollOkAt=Date.now();
+      var maxTime=0;
+      String(text||"").split("\n").forEach(function(line){
+        line=line.trim();
+        if (!line) return;
+        var data=null;
+        try { data=JSON.parse(line); } catch(e){ return; }
+        if (!data || data.event!=="message" || typeof data.message!=="string") return;
+        if (typeof data.time==="number" && data.time>maxTime) maxTime=data.time;
+        var topic=sigTopicFromNtfy(data.topic);
+        if (topic) sigOnBrokerMessage(topic, data.message, "ntfy", data.time);
+      });
+      sig.ntfyPollCursor=Math.max(sig.ntfyPollCursor,
+        maxTime || (Math.floor(Date.now()/1000)-10));
+      sigUpdateState();
+      if (!wasAlive) sigAnnounceNow(true); /* canal 443 voltou: me anuncio nele */
+      sigRenderSoon();
+      sigScheduleNtfyPoll();
+    }).catch(function(){
+      sig.ntfyPollBusy=false;
+      sigScheduleNtfyPoll();
+    });
+  } catch(e){
+    sig.ntfyPollBusy=false;
+    sigScheduleNtfyPoll();
+  }
+}
+
 /* assinar um tópico novo (mesa privada) nos dois transportes;
    no ntfy isso reconecta o WebSocket com a lista atualizada */
 function sigSubscribe(topics){
@@ -8647,10 +8735,16 @@ function sigSubscribe(topics){
     sig.ntfyResubscribe=true;
     try{ sig.ntfyWs.close(); }catch(e){}
   }
+  if (ntfyFresh) sigScheduleNtfyPoll(300); /* leitura reserva já inclui o tópico novo */
 }
 
-/* publica nos transportes disponíveis; opts: {forceNtfy,
-   ntfyMinInterval, keepalive}. Retorna true se saiu por algum. */
+/* publica nos DOIS transportes (v25); opts: {forceNtfy,
+   ntfyMinInterval, keepalive}. Retorna true se saiu por algum.
+   Presença (hi) vai sempre também pelo canal 443 — no máximo
+   a cada 15s para respeitar o limite do ntfy — porque quem
+   está só no 443 precisa me ver mesmo se eu estiver no MQTT
+   (na v24 isso só acontecia se eu já tivesse visto alguém pelo
+   443, e os dois lados ficaram isolados). */
 function sigPublish(topic, obj, opts){
   opts=opts||{};
   if (!sig.started) return false;
@@ -8661,6 +8755,7 @@ function sigPublish(topic, obj, opts){
   var payload;
   try { payload=JSON.stringify(copy); } catch(e){ return false; }
   if (payload.length>60000) return false;
+  sig.seenMids[mid]=Date.now(); /* eco/ponte da minha própria mensagem não me afeta */
   var sent=false;
   if (sig.mqttOnline && sig.ws && sig.ws.readyState===1){
     try {
@@ -8669,13 +8764,9 @@ function sigPublish(topic, obj, opts){
       sent=true;
     } catch(e){}
   }
-  var wantNtfy=false;
-  if (opts.forceNtfy || obj.k==="bye") wantNtfy=true;
-  else if (topic!==SIG_LOBBY_TOPIC) wantNtfy=true;
-  else if (!sig.mqttOnline) wantNtfy=true;
-  else if (Date.now()-sig.lastNtfyPeerAt<70000) wantNtfy=true;
-  if (wantNtfy && typeof fetch!=="undefined"){
-    var minInt=opts.ntfyMinInterval || (topic===SIG_LOBBY_TOPIC ? 12000 : 0);
+  if (typeof fetch!=="undefined"){
+    var minInt=opts.ntfyMinInterval ||
+      ((topic===SIG_LOBBY_TOPIC && obj.k==="hi") ? 15000 : 0);
     var pubKey=topic+"|"+obj.k;
     var now=Date.now();
     if (opts.forceNtfy || obj.k==="bye" || !minInt ||
@@ -8686,6 +8777,51 @@ function sigPublish(topic, obj, opts){
     }
   }
   return sent;
+}
+
+/* PONTE entre canais (v25): mensagem recebida num canal é
+   republicada no outro, para atravessar entre aparelhos que
+   estão em canais diferentes (ex.: PC só no 443, celular só
+   no MQTT, com um terceiro aparelho nos dois fazendo a ponte;
+   e mesmo com dois aparelhos, a presença nos dois canais +
+   leitura reserva fecham o caminho). Anti-loop: cópia leva
+   _br=1 e nunca é repontada; deduplicação por _mid nos
+   receptores. Presença só é pontada se o remetente não foi
+   visto recentemente no canal de destino (ele já publica lá)
+   e no máximo a cada 12s por remetente. */
+function sigBridgeMessage(topic, msg, via, senderId){
+  if (!msg._mid) return;
+  /* destino de pé? (se não, não marca o limite — tenta na próxima) */
+  var canSend=(via==="mqtt")
+    ? (typeof fetch!=="undefined")
+    : (sig.mqttOnline && sig.ws && sig.ws.readyState===1);
+  if (!canSend) return;
+  var now=Date.now();
+  var presenceLike=(msg.k==="hi" || msg.k==="priv-hi" || msg.k==="priv-hello");
+  if (presenceLike){
+    var seenDest=(via==="mqtt") ? sig.lastViaNtfy[senderId] : sig.lastViaMqtt[senderId];
+    if (seenDest && now-seenDest<20000) return;
+    var key=topic+"|"+msg.k+"|"+senderId;
+    /* mesa abriu/fechou: atravessa na hora, sem esperar o limite */
+    var tid=(msg.k==="hi" && msg.table) ? String(msg.table.tid||"") : "";
+    var tableChanged=(msg.k==="hi" && tid!==(sig.bridgeTable[senderId]||""));
+    if (!tableChanged && now-(sig.bridgeLast[key]||0)<12000) return;
+    sig.bridgeLast[key]=now;
+    if (msg.k==="hi") sig.bridgeTable[senderId]=tid;
+  }
+  var copy={}, k;
+  for (k in msg) copy[k]=msg[k];
+  copy._br=1;
+  var payload;
+  try { payload=JSON.stringify(copy); } catch(e){ return; }
+  if (via==="mqtt"){
+    sigNtfyPublish(topic, payload, msg._mid, false);
+  } else if (via==="ntfy"){
+    try {
+      sig.ws.send(sigMqttPublish(topic, payload));
+      sig.mqttLastSent=now;
+    } catch(e){}
+  }
 }
 
 function sigStartTimers(){
@@ -8707,12 +8843,20 @@ function sigStartTimers(){
     if (sig.ntfyOnline && sig.ntfyWs && Date.now()-sig.ntfyLastRecv>100000){
       try{ sig.ntfyWs.close(); }catch(e){}
     }
+    /* nenhum canal pode ficar morto sem tentativa em andamento */
+    if (!sig.mqttOnline && !sig.ws && !sig.reconnectTimer) sigConnectMqtt();
+    if (!sig.ntfyOnline && !sig.ntfyWs && !sig.ntfyReconnectTimer) sigConnectNtfy();
+    if (!sig.ntfyPollTimer && !sig.ntfyPollBusy) sigScheduleNtfyPoll(0);
+    sigRenderSoon(); /* mantém o diagnóstico de canais atualizado */
   }, 5000);
   sig.pruneTimer=setInterval(function(){
     if (sig.presence.prune(Date.now(), 35000)) sigRenderSoon();
     var now=Date.now(), k;
     for (k in sig.seenMids) if (now-sig.seenMids[k]>180000) delete sig.seenMids[k];
     for (k in sig.chunkBuf) if (now-sig.chunkBuf[k].at>30000) delete sig.chunkBuf[k];
+    for (k in sig.bridgeLast) if (now-sig.bridgeLast[k]>120000) delete sig.bridgeLast[k];
+    for (k in sig.lastViaNtfy) if (now-sig.lastViaNtfy[k]>120000) delete sig.lastViaNtfy[k];
+    for (k in sig.lastViaMqtt) if (now-sig.lastViaMqtt[k]>120000) delete sig.lastViaMqtt[k];
   }, 2000);
 }
 function sigStopTimers(){
@@ -8733,7 +8877,7 @@ function sigAnnounceMsg(){
    com false e o ntfy só recebe no ritmo dele (ver sigPublish). */
 function sigAnnounceNow(force){
   if (!sig.started || !currentProfile) return;
-  if (!sig.mqttOnline && !sig.ntfyOnline) return;
+  if (!sig.mqttOnline && !sig.ntfyOnline && !sigNtfyPollAlive()) return;
   sigPublish(SIG_LOBBY_TOPIC, sigAnnounceMsg(), {forceNtfy:force!==false});
 }
 function sigPrivHiMsg(){
@@ -8770,16 +8914,23 @@ function sigOnBrokerMessage(topic, payload, via, serverTime){
     if (sig.seenMids[msg._mid]) return;
     sig.seenMids[msg._mid]=Date.now();
   }
-  /* o ntfy guarda mensagens por um tempo: ignora replay velho */
-  if (via==="ntfy" && serverTime && Date.now()/1000-serverTime>180) return;
+  /* o ntfy guarda mensagens por um tempo: ignora replay velho
+     (presença velha nem ressuscita jogador que já saiu) */
+  if (via==="ntfy" && serverTime){
+    var ageSec=Date.now()/1000-serverTime;
+    if (ageSec>180) return;
+    if ((msg.k==="hi" || msg.k==="priv-hi") && ageSec>45) return;
+  }
   var senderId=msg.from||msg.id;
-  if (via==="ntfy" && senderId && senderId!==sig.myId){
-    sig.lastNtfyPeerAt=Date.now();
-    /* jogador alcançável pelo canal 443: respondo presença por ele
-       também (ritmo limitado dentro de sigPublish), para ele me ver
-       mesmo se o MQTT dele estiver bloqueado */
-    if (topic===SIG_LOBBY_TOPIC && msg.k==="hi" && sig.mqttOnline)
-      sigAnnounceNow(false);
+  if (senderId && senderId!==sig.myId){
+    if (via==="ntfy"){
+      sig.lastNtfyPeerAt=Date.now();
+      sig.lastViaNtfy[senderId]=Date.now();
+    } else if (via==="mqtt"){
+      sig.lastViaMqtt[senderId]=Date.now();
+    }
+    /* PONTE: republica no outro canal (uma vez só, com _br) */
+    if (!msg._br) sigBridgeMessage(topic, msg, via, senderId);
   }
   if (topic===SIG_LOBBY_TOPIC){
     if (sig.presence.ingest(msg, Date.now())) sigRenderSoon();
@@ -9260,26 +9411,31 @@ function sigRender(){
   var tables=sig.presence.tables();
   var players=sig.presence.players();
   var onlineCount=players.length+(sig.state==="online"&&currentProfile?1:0);
-  /* status da conexão com o lobby */
+  /* status da conexão com o lobby + diagnóstico discreto dos
+     canais (dá para fotografar e comparar os dois aparelhos) */
+  var diag='<div style="margin-top:6px;font-size:12px;opacity:.75">Canais do lobby: MQTT '+
+    (sig.mqttOnline?"✓ conectado":"✗ sem conexão")+" · canal 443 "+
+    (sig.ntfyOnline?"✓ conectado":"✗ sem conexão")+" · leitura reserva "+
+    (sigNtfyPollAlive()?"✓ ativa":"✗ inativa")+"</div>";
   var statusHTML="";
   if (sig.state==="online"){
     statusHTML='<div class="net-status show ok"><span class="sig-dot on" aria-hidden="true"></span>'+
       "<b>Lobby conectado</b> — "+onlineCount+" jogador"+(onlineCount===1?"":"es")+" online · "+
       tables.length+" mesa"+(tables.length===1?"":"s")+" aberta"+(tables.length===1?"":"s")+
       (sig.mqttOnline?"":" (pelo canal alternativo — sua rede bloqueou o caminho normal, mas está funcionando)")+
-      ". Mesas públicas aparecem aqui em tempo real, para jogadores em qualquer rede; o jogo roda direto entre os aparelhos ou via relay, conforme a rede de cada um.</div>";
+      ". Mesas públicas aparecem aqui em tempo real, para jogadores em qualquer rede; o jogo roda direto entre os aparelhos ou via relay, conforme a rede de cada um."+diag+"</div>";
   } else if (sig.state==="connecting"){
     statusHTML='<div class="net-status show"><span class="sig-dot wait" aria-hidden="true"></span>'+
-      "Conectando ao lobby de mesas… (tentando o serviço de presença e o canal alternativo na porta 443)</div>";
+      "Conectando ao lobby de mesas… (tentando o serviço de presença e o canal alternativo na porta 443)"+diag+"</div>";
   } else if (sig.state==="failed"){
     statusHTML='<div class="net-status show err"><span class="sig-dot off" aria-hidden="true"></span>'+
       "<b>Lobby automático fora do ar</b> — não consegui conectar ao serviço de presença, nem pelo canal alternativo na porta 443. "+
       "<b>Continuo tentando sozinho em segundo plano</b> — se a rede liberar, o lobby volta sem você fazer nada. "+
-      "Mesas públicas e código curto precisam dele; a <b>conexão manual por código longo</b> (reserva, no fim desta aba) continua funcionando."+
+      "Mesas públicas e código curto precisam dele; a <b>conexão manual por código longo</b> (reserva, no fim desta aba) continua funcionando."+diag+
       '<div class="sig-status-actions"><button class="btn primary" id="btnSigRetry" type="button">Tentar de novo</button></div></div>';
   } else {
     statusHTML='<div class="net-status show"><span class="sig-dot wait" aria-hidden="true"></span>'+
-      "Lobby de mesas aguardando conexão…</div>";
+      "Lobby de mesas aguardando conexão…"+diag+"</div>";
   }
   if (statusBox.innerHTML!==statusHTML){
     statusBox.innerHTML=statusHTML;
@@ -9493,6 +9649,7 @@ function sigRenderPriv(){
   });
   document.addEventListener("visibilitychange", function(){
     if (document.visibilityState!=="visible") return;
+    if (sig.started) sigScheduleNtfyPoll(0);
     if (sig.state==="online") sigAnnounceNow();
     else if (sig.state==="failed" || sig.state==="connecting"){
       var panel=netEl("cat-online");
