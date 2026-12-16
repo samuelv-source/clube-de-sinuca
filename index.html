@@ -1104,7 +1104,7 @@
       </div>
       <div class="auth-card">
         <h2 id="authTitle">Criar seu jogador</h2>
-        <p style="margin:-4px 0 8px;font-size:12px;opacity:.6">v23 — online para todos: funciona entre redes diferentes (Wi-Fi e 4G/5G), com relay automático</p>
+        <p style="margin:-4px 0 8px;font-size:12px;opacity:.6">v24 — lobby reforçado: canal alternativo na porta 443 quando a rede bloqueia o serviço de presença; online entre redes diferentes, com relay automático</p>
         <p class="auth-sub" id="authSub">Nenhum jogador cadastrado ainda — esta é a versão limpa, para começar do zero. Crie seu usuário com senha, país e cor do avatar: você nasce com <b>0 pontos</b>, só o <b>taco inicial</b> e o <b>rank inicial</b>, sem nenhum título.</p>
         <div class="profile-list" id="profileList" style="display:none"></div>
         <form class="login-pass" id="loginPassForm" aria-label="Senha do jogador">
@@ -1145,7 +1145,7 @@
           <p class="form-error" id="regError" role="alert"></p>
           <button class="btn-big" type="submit">Criar conta e entrar</button>
         </form>
-        <p class="local-note">Conta local: usuário, senha e progresso ficam salvos <b>neste aparelho</b> (navegador), sem servidor — não é uma conta online e a senha não sincroniza entre aparelhos. Guarde bem a senha: sem servidor, não há recuperação por e-mail. Cada jogador tem seu próprio progresso. <span style="opacity:.55">v23 — online entre redes diferentes, com relay automático (2 aparelhos)</span></p>
+        <p class="local-note">Conta local: usuário, senha e progresso ficam salvos <b>neste aparelho</b> (navegador), sem servidor — não é uma conta online e a senha não sincroniza entre aparelhos. Guarde bem a senha: sem servidor, não há recuperação por e-mail. Cada jogador tem seu próprio progresso. <span style="opacity:.55">v24 — lobby com canal alternativo (porta 443) + online entre redes diferentes, com relay automático (2 aparelhos)</span></p>
         <footer class="assinatura"><span class="diamante" aria-hidden="true"></span><span>By Profº Samuel Vieira de Assunção</span><span class="diamante" aria-hidden="true"></span></footer>
       </div>
     </div>
@@ -8146,8 +8146,12 @@ function netRenderTray(){
    ------------------------------------------------------------
    Navegador não descobre aparelhos na rede local sozinho, então
    a apresentação usa um serviço público de presença/sinalização
-   (broker MQTT público via WebSocket seguro) só para anunciar
-   mesas/jogadores e trocar a sinalização WebRTC. O jogo em si
+   só para anunciar mesas/jogadores e trocar a sinalização
+   WebRTC: broker MQTT público via WebSocket seguro e, em
+   paralelo, o ntfy.sh na porta 443 (v24) — redes que bloqueiam
+   as portas fora do padrão dos brokers ainda alcançam o lobby
+   pelo canal 443, e os dois transportes se encontram porque
+   todo aparelho publica e escuta nos dois. O jogo em si
    roda entre os dois aparelhos — direto quando a rede permite,
    via relay TURN quando o NAT/CGNAT bloqueia (v23).
    - Mesa pública: aparece na lista de quem estiver na aba
@@ -8324,11 +8328,38 @@ function sigNormalizeCode(text){
 var SIG_BROKERS=[
   "wss://broker.emqx.io:8084/mqtt",
   "wss://broker.hivemq.com:8884/mqtt",
-  "wss://test.mosquitto.org:8081"
+  "wss://mqtt.eclipseprojects.io:443/mqtt",
+  "wss://test.mosquitto.org:8081",
+  "wss://broker.mqttdashboard.com:8884/mqtt"
 ];
+/* Canal alternativo na porta 443 (v24): os brokers MQTT usam
+   portas fora do padrão (8084/8884/8081), que algumas redes e
+   operadoras bloqueiam — foi o que derrubou o lobby no PC.
+   O ntfy.sh assina via wss://ntfy.sh/<topico>/ws e publica via
+   POST https://ntfy.sh/<topico>, tudo na 443, que atravessa
+   praticamente qualquer rede. Os dois transportes rodam AO
+   MESMO TEMPO em todos os aparelhos (publica nos dois, escuta
+   nos dois, deduplica por _mid): assim ninguém fica isolado
+   num canal só — quem só alcança a 443 encontra quem está no
+   MQTT e vice-versa. Para não estourar o limite de publicações
+   do ntfy, o heartbeat de presença só vai por ele quando o
+   MQTT está fora ou quando há um jogador alcançável só por ele
+   (e aí no máximo a cada 12s); mensagens de mesa (sentar,
+   oferta, resposta, código curto) são raras e vão sempre. */
+var SIG_NTFY_BASE="https://ntfy.sh/";
+var SIG_NTFY_WS="wss://ntfy.sh/";
 var SIG_LOBBY_TOPIC="sinuca-clube-v1/lobby";
 function sigInboxTopic(id){ return "sinuca-clube-v1/in/"+id; }
 function sigPrivTopic(code){ return "sinuca-clube-v1/priv/"+code; }
+function sigNtfyTopic(topic){ return topic.replace(/\//g,"-"); }
+function sigTopicFromNtfy(name){
+  if (name==="sinuca-clube-v1-lobby") return SIG_LOBBY_TOPIC;
+  var m=/^sinuca-clube-v1-in-([a-z0-9]{6,24})$/.exec(name||"");
+  if (m) return sigInboxTopic(m[1]);
+  m=/^sinuca-clube-v1-priv-([A-Z0-9]{5})$/.exec(name||"");
+  if (m) return sigPrivTopic(m[1]);
+  return null;
+}
 function sigNewId(){
   var a=new Uint32Array(3);
   if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
@@ -8345,61 +8376,128 @@ function sigNewCode(){
 
 var sig={
   myId:sigNewId(),
-  state:"off",            /* off | connecting | online | failed */
-  ws:null, brokerIdx:0, packetId:1,
+  state:"off",            /* off | connecting | online | failed (derivado dos transportes) */
+  started:false, offlineSince:0,
+  ws:null, brokerIdx:0, packetId:1, mqttOnline:false,
+  ntfyWs:null, ntfyOnline:false, ntfyAttempts:0, ntfyResubscribe:false,
+  wantTopics:{}, ntfyTopics:{},
   presence:null,          /* sigPresenceStore */
   myTable:null,           /* {tid, room:{name,bestOf,betSuggest}, priv, code, state:open|connecting, guestId, guestName, codeCollisions} */
   joinPending:null,       /* {tid, hostId, hostName, room, priv, code, state:waiting|connecting, timer} */
   privSearch:null,        /* {code, state:searching|found|busy|notfound, hostId, host, room, timer, helloTimer} */
   visPrivate:false,
-  heartbeatTimer:null, pruneTimer:null, reconnectTimer:null,
-  attempts:0, everOnline:false, lastRecv:0, lastSent:0,
+  heartbeatTimer:null, pruneTimer:null, reconnectTimer:null, ntfyReconnectTimer:null,
+  attempts:0, everOnline:false,
+  mqttLastRecv:0, mqttLastSent:0, ntfyLastRecv:0, ntfyPubFailAt:0,
+  lastNtfyPeerAt:0, lastNtfyPub:{}, seenMids:{}, chunkBuf:{}, msgSeq:0,
   renderSig:"", renderTimer:null, joinStatus:"", joinStatusKind:"",
   hostNote:"", hostNoteKind:"", privStatus:"", privStatusKind:""
 };
 sig.presence=sigPresenceStore(sig.myId);
+sig.wantTopics[SIG_LOBBY_TOPIC]=true;
+sig.wantTopics[sigInboxTopic(sig.myId)]=true;
 
-/* ---------- conexão com o serviço de presença ---------- */
+/* estado derivado: online se QUALQUER transporte estiver de pé;
+   "failed" só depois de ~25s sem nenhum (e continua tentando
+   sozinho em segundo plano, sem o jogador precisar clicar) */
+function sigUpdateState(){
+  var prev=sig.state;
+  if (!sig.started) sig.state="off";
+  else if (sig.mqttOnline || sig.ntfyOnline){
+    sig.state="online"; sig.everOnline=true; sig.offlineSince=0;
+  } else {
+    if (!sig.offlineSince) sig.offlineSince=Date.now();
+    sig.state=(Date.now()-sig.offlineSince>25000) ? "failed" : "connecting";
+  }
+  return sig.state!==prev;
+}
+
+/* ---------- conexão com o serviço de presença (2 transportes) ---------- */
 function sigEnsureStarted(){
   if (!currentProfile) return;
-  if (sig.state==="online"){ sigAnnounceNow(); sigRender(); return; }
-  if (sig.state==="connecting") { sigRender(); return; }
-  sig.attempts=0; sig.brokerIdx=0;
-  sigConnect();
-}
-function sigConnect(){
-  if (typeof WebSocket==="undefined"){ sig.state="failed"; sigRender(); return; }
-  if (sig.reconnectTimer){ clearTimeout(sig.reconnectTimer); sig.reconnectTimer=null; }
-  sig.state="connecting";
+  if (sig.started){
+    if (sig.state==="online") sigAnnounceNow(true);
+    else if (sig.state==="failed") sigRestartTransports();
+    sigRender();
+    return;
+  }
+  sig.started=true;
+  sig.offlineSince=Date.now();
+  sig.attempts=0; sig.brokerIdx=0; sig.ntfyAttempts=0;
+  sigStartTimers();
+  sigConnectMqtt();
+  sigConnectNtfy();
+  sigUpdateState();
   sigRender();
+}
+function sigRestartTransports(){
+  if (sig.reconnectTimer){ clearTimeout(sig.reconnectTimer); sig.reconnectTimer=null; }
+  if (sig.ntfyReconnectTimer){ clearTimeout(sig.ntfyReconnectTimer); sig.ntfyReconnectTimer=null; }
+  var oldWs=sig.ws, oldNtfy=sig.ntfyWs;
+  sig.ws=null; sig.ntfyWs=null;
+  sig.mqttOnline=false; sig.ntfyOnline=false;
+  if (oldWs){ try{ oldWs.close(); }catch(e){} }
+  if (oldNtfy){ try{ oldNtfy.close(); }catch(e){} }
+  sig.started=true;
+  sig.offlineSince=Date.now();
+  sig.attempts=0; sig.brokerIdx=0; sig.ntfyAttempts=0;
+  sigStartTimers();
+  sigConnectMqtt();
+  sigConnectNtfy();
+  sigUpdateState();
+  sigRender();
+}
+function sigRetryNow(){
+  ensureAudio();
+  sigRestartTransports();
+}
+function sigStop(){
+  sigPublish(SIG_LOBBY_TOPIC, {k:"bye", id:sig.myId}, {forceNtfy:true, keepalive:true});
+  sig.started=false;
+  sig.state="off";
+  sigStopTimers();
+  if (sig.reconnectTimer){ clearTimeout(sig.reconnectTimer); sig.reconnectTimer=null; }
+  if (sig.ntfyReconnectTimer){ clearTimeout(sig.ntfyReconnectTimer); sig.ntfyReconnectTimer=null; }
+  var oldWs=sig.ws, oldNtfy=sig.ntfyWs;
+  sig.ws=null; sig.ntfyWs=null;
+  sig.mqttOnline=false; sig.ntfyOnline=false;
+  if (oldWs){ try{ oldWs.close(); }catch(e){} }
+  if (oldNtfy){ try{ oldNtfy.close(); }catch(e){} }
+  sig.myTable=null; sig.joinPending=null; sig.privSearch=null;
+  sig.presence.clear();
+}
+
+/* --- transporte 1: broker MQTT público via WebSocket --- */
+function sigConnectMqtt(){
+  if (!sig.started || sig.mqttOnline) return;
+  if (sig.ws && (sig.ws.readyState===0 || sig.ws.readyState===1)) return;
+  if (typeof WebSocket==="undefined") return;
+  if (sig.reconnectTimer){ clearTimeout(sig.reconnectTimer); sig.reconnectTimer=null; }
   var url=SIG_BROKERS[sig.brokerIdx%SIG_BROKERS.length];
   var ws;
-  try { ws=new WebSocket(url,"mqtt"); } catch(e){ sigScheduleReconnect(); return; }
+  try { ws=new WebSocket(url,"mqtt"); } catch(e){ sigScheduleMqttReconnect(); return; }
   sig.ws=ws;
   ws.binaryType="arraybuffer";
   var settled=false;
   var connectTimeout=setTimeout(function(){
     if (!settled){ try{ ws.close(); }catch(e){} }
-  }, 12000);
+  }, 6000);
   var parse=sigMqttParser(function(pkt){
-    sig.lastRecv=Date.now();
+    sig.mqttLastRecv=Date.now();
     if (pkt.type===2){
       if (pkt.rc!==0){ try{ ws.close(); }catch(e){} return; }
       settled=true; clearTimeout(connectTimeout);
-      sig.state="online"; sig.everOnline=true; sig.attempts=0;
-      var topics=[SIG_LOBBY_TOPIC, sigInboxTopic(sig.myId)];
-      if (sig.myTable && sig.myTable.priv && sig.myTable.code) topics.push(sigPrivTopic(sig.myTable.code));
-      if (sig.privSearch && sig.privSearch.code) topics.push(sigPrivTopic(sig.privSearch.code));
-      sigSubscribe(topics);
-      sigAnnounceNow();
-      sigStartTimers();
+      sig.mqttOnline=true; sig.attempts=0;
+      sigMqttSubscribe(Object.keys(sig.wantTopics));
+      sigUpdateState();
+      sigAnnounceNow(true);
       sigRender();
     } else if (pkt.type===3){
-      sigOnBrokerMessage(pkt.topic, pkt.payload);
+      sigOnBrokerMessage(pkt.topic, pkt.payload, "mqtt");
     }
   });
   ws.addEventListener("open", function(){
-    try { ws.send(sigMqttConnect("sinuca-"+sig.myId, 45)); sig.lastSent=Date.now(); } catch(e){}
+    try { ws.send(sigMqttConnect("sinuca-"+sig.myId, 45)); sig.mqttLastSent=Date.now(); } catch(e){}
   });
   ws.addEventListener("message", function(ev){
     if (sig.ws!==ws) return;
@@ -8410,80 +8508,216 @@ function sigConnect(){
     clearTimeout(connectTimeout);
     if (sig.ws!==ws) return;
     sig.ws=null;
-    if (sig.state==="off") return;
-    sigStopTimers();
-    sig.presence.clear();
-    sigScheduleReconnect();
+    sig.mqttOnline=false;
+    if (!sig.started) return;
+    if (!sig.ntfyOnline) sig.presence.clear();
+    sigScheduleMqttReconnect();
+    sigUpdateState();
     sigRender();
   }
   ws.addEventListener("close", dropped);
   ws.addEventListener("error", function(){ try{ ws.close(); }catch(e){} });
 }
-function sigScheduleReconnect(){
+function sigScheduleMqttReconnect(){
   sig.attempts++;
   sig.brokerIdx++;
-  if (sig.attempts>=SIG_BROKERS.length) sig.state="failed";
-  else if (sig.state!=="failed") sig.state="connecting";
   if (sig.reconnectTimer) clearTimeout(sig.reconnectTimer);
-  var delay=sig.state==="failed" ? 30000 : Math.min(2000*sig.attempts, 8000);
+  /* roda rápido pelos brokers; depois de uma volta completa,
+     espaça — mas nunca desiste enquanto a aba estiver aberta */
+  var delay=(sig.attempts%SIG_BROKERS.length===0) ? 20000 : 1500;
   sig.reconnectTimer=setTimeout(function(){
     sig.reconnectTimer=null;
-    if (sig.state!=="off" && sig.state!=="online") sigConnect();
+    if (sig.started && !sig.mqttOnline) sigConnectMqtt();
   }, delay);
-  sigRender();
 }
-function sigRetryNow(){
-  ensureAudio();
-  if (sig.reconnectTimer){ clearTimeout(sig.reconnectTimer); sig.reconnectTimer=null; }
-  if (sig.ws){ try{ sig.ws.close(); }catch(e){} sig.ws=null; }
-  sig.attempts=0; sig.brokerIdx=0; sig.state="off";
-  sigConnect();
+function sigMqttSubscribe(topics){
+  if (!sig.mqttOnline || !sig.ws || sig.ws.readyState!==1 || !topics.length) return;
+  try {
+    sig.ws.send(sigMqttSubscribe(sig.packetId=(sig.packetId%60000)+1, topics));
+    sig.mqttLastSent=Date.now();
+  } catch(e){}
 }
-function sigStop(){
-  sigPublish(SIG_LOBBY_TOPIC, {k:"bye", id:sig.myId});
-  sig.state="off";
-  sigStopTimers();
-  if (sig.reconnectTimer){ clearTimeout(sig.reconnectTimer); sig.reconnectTimer=null; }
-  if (sig.ws){ try{ sig.ws.close(); }catch(e){} sig.ws=null; }
-  sig.myTable=null; sig.joinPending=null; sig.privSearch=null;
-  sig.presence.clear();
+
+/* --- transporte 2: ntfy.sh na porta 443 (assina wss, publica POST) --- */
+function sigConnectNtfy(){
+  if (!sig.started || sig.ntfyOnline) return;
+  if (sig.ntfyWs && (sig.ntfyWs.readyState===0 || sig.ntfyWs.readyState===1)) return;
+  if (typeof WebSocket==="undefined") return;
+  if (sig.ntfyReconnectTimer){ clearTimeout(sig.ntfyReconnectTimer); sig.ntfyReconnectTimer=null; }
+  Object.keys(sig.wantTopics).forEach(function(t){ sig.ntfyTopics[sigNtfyTopic(t)]=true; });
+  var topics=Object.keys(sig.ntfyTopics);
+  if (!topics.length) return;
+  var ws;
+  try { ws=new WebSocket(SIG_NTFY_WS+topics.join(",")+"/ws"); }
+  catch(e){ sigScheduleNtfyReconnect(); return; }
+  sig.ntfyWs=ws;
+  var opened=false;
+  var connectTimeout=setTimeout(function(){
+    if (!opened){ try{ ws.close(); }catch(e){} }
+  }, 8000);
+  ws.addEventListener("open", function(){
+    if (sig.ntfyWs!==ws) return;
+    opened=true; clearTimeout(connectTimeout);
+    sig.ntfyOnline=true; sig.ntfyAttempts=0; sig.ntfyLastRecv=Date.now();
+    sigUpdateState();
+    sigAnnounceNow(true);
+    sigRender();
+  });
+  ws.addEventListener("message", function(ev){
+    if (sig.ntfyWs!==ws) return;
+    sig.ntfyLastRecv=Date.now();
+    var data=null;
+    try { data=JSON.parse(ev.data); } catch(e){ return; }
+    if (!data || data.event!=="message" || typeof data.message!=="string") return;
+    var topic=sigTopicFromNtfy(data.topic);
+    if (topic) sigOnBrokerMessage(topic, data.message, "ntfy", data.time);
+  });
+  function dropped(){
+    clearTimeout(connectTimeout);
+    if (sig.ntfyWs!==ws) return;
+    sig.ntfyWs=null;
+    sig.ntfyOnline=false;
+    if (!sig.started) return;
+    if (!sig.mqttOnline) sig.presence.clear();
+    sigScheduleNtfyReconnect();
+    sigUpdateState();
+    sigRender();
+  }
+  ws.addEventListener("close", dropped);
+  ws.addEventListener("error", function(){ try{ ws.close(); }catch(e){} });
 }
+function sigScheduleNtfyReconnect(){
+  var delay;
+  if (sig.ntfyResubscribe){ sig.ntfyResubscribe=false; delay=250; }
+  else {
+    sig.ntfyAttempts++;
+    delay=Math.min(2000*Math.pow(2,Math.min(sig.ntfyAttempts-1,4)), 30000);
+  }
+  if (sig.ntfyReconnectTimer) clearTimeout(sig.ntfyReconnectTimer);
+  sig.ntfyReconnectTimer=setTimeout(function(){
+    sig.ntfyReconnectTimer=null;
+    if (sig.started && !sig.ntfyOnline) sigConnectNtfy();
+  }, delay);
+}
+function sigNtfyPost(topic, body, keepalive){
+  if (typeof fetch==="undefined") return;
+  var url=SIG_NTFY_BASE+sigNtfyTopic(topic);
+  var opts={method:"POST", body:body};
+  if (keepalive) opts.keepalive=true;
+  try {
+    fetch(url, opts).then(function(r){
+      if (r && (r.status===429 || r.status>=500)) sig.ntfyPubFailAt=Date.now();
+    }).catch(function(){
+      /* sem CORS legível o POST simples ainda chega; repete em
+         no-cors por garantia (duplicata cai na deduplicação) */
+      var o2={method:"POST", body:body, mode:"no-cors"};
+      if (keepalive) o2.keepalive=true;
+      try { fetch(url, o2).catch(function(){}); } catch(e){}
+    });
+  } catch(e){}
+}
+function sigNtfyPublish(topic, payload, mid, keepalive){
+  /* ntfy aceita ~4KB por mensagem: oferta/resposta com SDP pode
+     passar disso, então fatia em pedaços remontados na chegada */
+  if (payload.length<=3200){ sigNtfyPost(topic, payload, keepalive); return; }
+  var size=2400, total=Math.ceil(payload.length/size);
+  for (var i=0;i<total;i++){
+    sigNtfyPost(topic, JSON.stringify({
+      k:"__chunk", from:sig.myId, cmid:mid, part:i, total:total,
+      data:payload.slice(i*size,(i+1)*size)
+    }), false);
+  }
+}
+
+/* assinar um tópico novo (mesa privada) nos dois transportes;
+   no ntfy isso reconecta o WebSocket com a lista atualizada */
+function sigSubscribe(topics){
+  var fresh=[];
+  topics.forEach(function(t){
+    if (!sig.wantTopics[t]){ sig.wantTopics[t]=true; fresh.push(t); }
+  });
+  if (!fresh.length) return;
+  sigMqttSubscribe(fresh);
+  var ntfyFresh=false;
+  fresh.forEach(function(t){
+    var nt=sigNtfyTopic(t);
+    if (!sig.ntfyTopics[nt]){ sig.ntfyTopics[nt]=true; ntfyFresh=true; }
+  });
+  if (ntfyFresh && sig.ntfyWs && (sig.ntfyWs.readyState===0 || sig.ntfyWs.readyState===1)){
+    sig.ntfyResubscribe=true;
+    try{ sig.ntfyWs.close(); }catch(e){}
+  }
+}
+
+/* publica nos transportes disponíveis; opts: {forceNtfy,
+   ntfyMinInterval, keepalive}. Retorna true se saiu por algum. */
+function sigPublish(topic, obj, opts){
+  opts=opts||{};
+  if (!sig.started) return false;
+  var mid=sig.myId+"-"+(++sig.msgSeq)+"-"+Date.now().toString(36);
+  var copy={}, key;
+  for (key in obj) copy[key]=obj[key];
+  copy._mid=mid;
+  var payload;
+  try { payload=JSON.stringify(copy); } catch(e){ return false; }
+  if (payload.length>60000) return false;
+  var sent=false;
+  if (sig.mqttOnline && sig.ws && sig.ws.readyState===1){
+    try {
+      sig.ws.send(sigMqttPublish(topic, payload));
+      sig.mqttLastSent=Date.now();
+      sent=true;
+    } catch(e){}
+  }
+  var wantNtfy=false;
+  if (opts.forceNtfy || obj.k==="bye") wantNtfy=true;
+  else if (topic!==SIG_LOBBY_TOPIC) wantNtfy=true;
+  else if (!sig.mqttOnline) wantNtfy=true;
+  else if (Date.now()-sig.lastNtfyPeerAt<70000) wantNtfy=true;
+  if (wantNtfy && typeof fetch!=="undefined"){
+    var minInt=opts.ntfyMinInterval || (topic===SIG_LOBBY_TOPIC ? 12000 : 0);
+    var pubKey=topic+"|"+obj.k;
+    var now=Date.now();
+    if (opts.forceNtfy || obj.k==="bye" || !minInt ||
+        now-(sig.lastNtfyPub[pubKey]||0)>=minInt){
+      sig.lastNtfyPub[pubKey]=now;
+      sigNtfyPublish(topic, payload, mid, !!opts.keepalive);
+      sent=true;
+    }
+  }
+  return sent;
+}
+
 function sigStartTimers(){
-  sigStopTimers();
+  if (sig.heartbeatTimer) return;
   sig.heartbeatTimer=setInterval(function(){
-    if (sig.state!=="online") return;
-    if (Date.now()-sig.lastRecv>70000 && sig.ws){ try{ sig.ws.close(); }catch(e){} return; }
-    sigAnnounceNow();
-    if (sig.myTable && sig.myTable.priv && sig.myTable.state==="open")
-      sigPublish(sigPrivTopic(sig.myTable.code), sigPrivHiMsg());
-    if (Date.now()-sig.lastSent>25000 && sig.ws){
-      try { sig.ws.send(sigMqttPing()); sig.lastSent=Date.now(); } catch(e){}
+    if (!sig.started) return;
+    if (sigUpdateState()) sigRender();
+    if (sig.state==="online"){
+      sigAnnounceNow(false);
+      if (sig.myTable && sig.myTable.priv && sig.myTable.state==="open")
+        sigPublish(sigPrivTopic(sig.myTable.code), sigPrivHiMsg(), {ntfyMinInterval:12000});
+    }
+    if (sig.mqttOnline && sig.ws){
+      if (Date.now()-sig.mqttLastRecv>70000){ try{ sig.ws.close(); }catch(e){} }
+      else if (Date.now()-sig.mqttLastSent>25000){
+        try { sig.ws.send(sigMqttPing()); sig.mqttLastSent=Date.now(); } catch(e){}
+      }
+    }
+    if (sig.ntfyOnline && sig.ntfyWs && Date.now()-sig.ntfyLastRecv>100000){
+      try{ sig.ntfyWs.close(); }catch(e){}
     }
   }, 5000);
   sig.pruneTimer=setInterval(function(){
-    if (sig.presence.prune(Date.now(), 20000)) sigRenderSoon();
+    if (sig.presence.prune(Date.now(), 35000)) sigRenderSoon();
+    var now=Date.now(), k;
+    for (k in sig.seenMids) if (now-sig.seenMids[k]>180000) delete sig.seenMids[k];
+    for (k in sig.chunkBuf) if (now-sig.chunkBuf[k].at>30000) delete sig.chunkBuf[k];
   }, 2000);
 }
 function sigStopTimers(){
   if (sig.heartbeatTimer){ clearInterval(sig.heartbeatTimer); sig.heartbeatTimer=null; }
   if (sig.pruneTimer){ clearInterval(sig.pruneTimer); sig.pruneTimer=null; }
-}
-function sigSubscribe(topics){
-  if (!sig.ws || sig.ws.readyState!==1) return;
-  try {
-    sig.ws.send(sigMqttSubscribe(sig.packetId=(sig.packetId%60000)+1, topics));
-    sig.lastSent=Date.now();
-  } catch(e){}
-}
-function sigPublish(topic, obj){
-  if (sig.state!=="online" || !sig.ws || sig.ws.readyState!==1) return false;
-  try {
-    var payload=JSON.stringify(obj);
-    if (payload.length>60000) return false;
-    sig.ws.send(sigMqttPublish(topic, payload));
-    sig.lastSent=Date.now();
-    return true;
-  } catch(e){ return false; }
 }
 function sigAnnounceMsg(){
   var info=netMyInfo();
@@ -8494,9 +8728,13 @@ function sigAnnounceMsg(){
   return {k:"hi", id:sig.myId, name:info.name, cc:info.code, cls:info.classIdx,
           rating:info.rating, color:info.color, busy:!!(net && net.connected), table:table};
 }
-function sigAnnounceNow(){
-  if (sig.state!=="online" || !currentProfile) return;
-  sigPublish(SIG_LOBBY_TOPIC, sigAnnounceMsg());
+/* force!==false: anúncio imediato também pelo canal 443 (criar/
+   fechar mesa, entrar na aba, conectar). O heartbeat de 5s chama
+   com false e o ntfy só recebe no ritmo dele (ver sigPublish). */
+function sigAnnounceNow(force){
+  if (!sig.started || !currentProfile) return;
+  if (!sig.mqttOnline && !sig.ntfyOnline) return;
+  sigPublish(SIG_LOBBY_TOPIC, sigAnnounceMsg(), {forceNtfy:force!==false});
 }
 function sigPrivHiMsg(){
   var info=netMyInfo();
@@ -8506,10 +8744,43 @@ function sigPrivHiMsg(){
 }
 
 /* ---------- mensagens do lobby / caixa de entrada / mesa privada ---------- */
-function sigOnBrokerMessage(topic, payload){
+function sigOnBrokerMessage(topic, payload, via, serverTime){
   var msg=null;
   try { msg=JSON.parse(payload); } catch(e){ return; }
   if (!msg || typeof msg.k!=="string") return;
+  /* pedaço de mensagem grande vinda pelo canal 443: remonta */
+  if (msg.k==="__chunk"){
+    if (msg.from===sig.myId) return;
+    var total=msg.total|0, part=msg.part|0;
+    if (typeof msg.cmid!=="string" || total<2 || total>24 ||
+        part<0 || part>=total || typeof msg.data!=="string" || msg.data.length>4000) return;
+    var buf=sig.chunkBuf[msg.cmid];
+    if (!buf) buf=sig.chunkBuf[msg.cmid]={parts:[], got:0, total:total, at:Date.now()};
+    if (buf.total!==total) return;
+    if (buf.parts[part]===undefined){ buf.parts[part]=msg.data; buf.got++; }
+    if (buf.got>=total){
+      var joined=buf.parts.join("");
+      delete sig.chunkBuf[msg.cmid];
+      sigOnBrokerMessage(topic, joined, via, serverTime);
+    }
+    return;
+  }
+  /* mesma mensagem pode chegar pelos dois transportes: vale uma vez */
+  if (msg._mid){
+    if (sig.seenMids[msg._mid]) return;
+    sig.seenMids[msg._mid]=Date.now();
+  }
+  /* o ntfy guarda mensagens por um tempo: ignora replay velho */
+  if (via==="ntfy" && serverTime && Date.now()/1000-serverTime>180) return;
+  var senderId=msg.from||msg.id;
+  if (via==="ntfy" && senderId && senderId!==sig.myId){
+    sig.lastNtfyPeerAt=Date.now();
+    /* jogador alcançável pelo canal 443: respondo presença por ele
+       também (ritmo limitado dentro de sigPublish), para ele me ver
+       mesmo se o MQTT dele estiver bloqueado */
+    if (topic===SIG_LOBBY_TOPIC && msg.k==="hi" && sig.mqttOnline)
+      sigAnnounceNow(false);
+  }
   if (topic===SIG_LOBBY_TOPIC){
     if (sig.presence.ingest(msg, Date.now())) sigRenderSoon();
     return;
@@ -8608,8 +8879,11 @@ function sigOnPriv(code, msg){
 
 /* ---------- criar / fechar mesa ---------- */
 function sigLobbyOfflineModal(){
-  netShowModal("info","Lobby automático fora do ar",
-    "<p>Não consegui conectar ao serviço de presença agora, então mesas públicas e código curto estão indisponíveis neste momento.</p>"+
+  var connecting=sig.state==="connecting";
+  netShowModal("info", connecting?"Conectando ao lobby…":"Lobby automático fora do ar",
+    (connecting
+      ? "<p>Ainda estou conectando ao serviço de presença (tentando também pelo canal alternativo na porta 443, que atravessa redes que bloqueiam o caminho normal). Aguarde alguns segundos e tente de novo.</p>"
+      : "<p>Não consegui conectar ao serviço de presença agora, nem pelo canal alternativo — mesas públicas e código curto estão indisponíveis neste momento. <b>Continuo tentando sozinho em segundo plano</b>; se a rede liberar, o lobby volta sem você fazer nada.</p>")+
     "<p>Você ainda pode jogar pela <b>conexão manual por código longo</b> (reserva), no fim da aba Online — ou tocar em <b>Tentar de novo</b> no status do lobby.</p>"+
     '<div class="net-actions"><button class="btn primary" id="btnSigOfflineOk" type="button">Entendido</button></div>');
   var b=netEl("btnSigOfflineOk");
@@ -8891,7 +9165,7 @@ function sigPrivSearchStart(){
                   timer:null, helloTimer:null};
   sigSubscribe([sigPrivTopic(code)]);
   sigSetPrivStatus("Procurando a mesa do código "+code+"…","");
-  function hello(){ sigPublish(sigPrivTopic(code), {k:"priv-hello", from:sig.myId}); }
+  function hello(){ sigPublish(sigPrivTopic(code), {k:"priv-hello", from:sig.myId}, {ntfyMinInterval:9000}); }
   hello();
   sig.privSearch.helloTimer=setInterval(hello, 3000);
   sig.privSearch.timer=setTimeout(function(){
@@ -8992,13 +9266,15 @@ function sigRender(){
     statusHTML='<div class="net-status show ok"><span class="sig-dot on" aria-hidden="true"></span>'+
       "<b>Lobby conectado</b> — "+onlineCount+" jogador"+(onlineCount===1?"":"es")+" online · "+
       tables.length+" mesa"+(tables.length===1?"":"s")+" aberta"+(tables.length===1?"":"s")+
+      (sig.mqttOnline?"":" (pelo canal alternativo — sua rede bloqueou o caminho normal, mas está funcionando)")+
       ". Mesas públicas aparecem aqui em tempo real, para jogadores em qualquer rede; o jogo roda direto entre os aparelhos ou via relay, conforme a rede de cada um.</div>";
   } else if (sig.state==="connecting"){
     statusHTML='<div class="net-status show"><span class="sig-dot wait" aria-hidden="true"></span>'+
-      "Conectando ao lobby de mesas…</div>";
+      "Conectando ao lobby de mesas… (tentando o serviço de presença e o canal alternativo na porta 443)</div>";
   } else if (sig.state==="failed"){
     statusHTML='<div class="net-status show err"><span class="sig-dot off" aria-hidden="true"></span>'+
-      "<b>Lobby automático fora do ar</b> — não consegui conectar ao serviço de presença. "+
+      "<b>Lobby automático fora do ar</b> — não consegui conectar ao serviço de presença, nem pelo canal alternativo na porta 443. "+
+      "<b>Continuo tentando sozinho em segundo plano</b> — se a rede liberar, o lobby volta sem você fazer nada. "+
       "Mesas públicas e código curto precisam dele; a <b>conexão manual por código longo</b> (reserva, no fim desta aba) continua funcionando."+
       '<div class="sig-status-actions"><button class="btn primary" id="btnSigRetry" type="button">Tentar de novo</button></div></div>';
   } else {
@@ -9213,7 +9489,7 @@ function sigRenderPriv(){
     });
   }
   window.addEventListener("pagehide", function(){
-    sigPublish(SIG_LOBBY_TOPIC, {k:"bye", id:sig.myId});
+    sigPublish(SIG_LOBBY_TOPIC, {k:"bye", id:sig.myId}, {forceNtfy:true, keepalive:true});
   });
   document.addEventListener("visibilitychange", function(){
     if (document.visibilityState!=="visible") return;
