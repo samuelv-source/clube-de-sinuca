@@ -1104,7 +1104,7 @@
       </div>
       <div class="auth-card">
         <h2 id="authTitle">Criar seu jogador</h2>
-        <p style="margin:-4px 0 8px;font-size:12px;opacity:.6">v22 — versão oficial · lobby automático: mesa pública sem código, privada com código curto</p>
+        <p style="margin:-4px 0 8px;font-size:12px;opacity:.6">v23 — online para todos: funciona entre redes diferentes (Wi-Fi e 4G/5G), com relay automático</p>
         <p class="auth-sub" id="authSub">Nenhum jogador cadastrado ainda — esta é a versão limpa, para começar do zero. Crie seu usuário com senha, país e cor do avatar: você nasce com <b>0 pontos</b>, só o <b>taco inicial</b> e o <b>rank inicial</b>, sem nenhum título.</p>
         <div class="profile-list" id="profileList" style="display:none"></div>
         <form class="login-pass" id="loginPassForm" aria-label="Senha do jogador">
@@ -1145,7 +1145,7 @@
           <p class="form-error" id="regError" role="alert"></p>
           <button class="btn-big" type="submit">Criar conta e entrar</button>
         </form>
-        <p class="local-note">Conta local: usuário, senha e progresso ficam salvos <b>neste aparelho</b> (navegador), sem servidor — não é uma conta online e a senha não sincroniza entre aparelhos. Guarde bem a senha: sem servidor, não há recuperação por e-mail. Cada jogador tem seu próprio progresso. <span style="opacity:.55">v22 — versão oficial + lobby automático (2 aparelhos)</span></p>
+        <p class="local-note">Conta local: usuário, senha e progresso ficam salvos <b>neste aparelho</b> (navegador), sem servidor — não é uma conta online e a senha não sincroniza entre aparelhos. Guarde bem a senha: sem servidor, não há recuperação por e-mail. Cada jogador tem seu próprio progresso. <span style="opacity:.55">v23 — online entre redes diferentes, com relay automático (2 aparelhos)</span></p>
         <footer class="assinatura"><span class="diamante" aria-hidden="true"></span><span>By Profº Samuel Vieira de Assunção</span><span class="diamante" aria-hidden="true"></span></footer>
       </div>
     </div>
@@ -1241,14 +1241,14 @@
       <div class="menu-grid">
         <div class="menu-card wide">
           <h3><span class="menu-ico" style="background:#12805c"><span>2</span></span>Partidas Online (2 aparelhos)</h3>
-          <p>Você cria uma <b>mesa pública</b> e ela <b>aparece automaticamente</b> para todo mundo que estiver com o jogo aberto nesta aba — na mesma rede Wi-Fi ou em qualquer lugar. Quem quiser jogar toca em <b>Sentar</b> e os aparelhos conectam sozinhos. Para jogar só com um amigo, crie uma <b>mesa privada</b>: ela não aparece na lista e ele entra com um <b>código curto de 5 letras</b>.</p>
+          <p>Você cria uma <b>mesa pública</b> e ela <b>aparece automaticamente</b> para todo mundo que estiver com o jogo aberto nesta aba — <b>em qualquer lugar</b>: mesma Wi-Fi, redes diferentes, um no Wi-Fi e outro no <b>4G/5G</b>. Quem quiser jogar toca em <b>Sentar</b> e os aparelhos conectam sozinhos. Para jogar só com um amigo, crie uma <b>mesa privada</b>: ela não aparece na lista e ele entra com um <b>código curto de 5 letras</b>. É só mandar o link do jogo para quem você quer desafiar.</p>
           <div id="sigStatus" aria-live="polite"></div>
           <div class="net-steps">
             <div class="net-step"><b><i>1</i>Crie ou sente</b><p>Crie uma mesa pública (ou privada, com código curto) — ou sente numa <b>mesa aberta</b> da lista abaixo.</p></div>
-            <div class="net-step"><b><i>2</i>Conecta sozinho</b><p>Os aparelhos se apresentam pelo lobby e a partida roda <b>direto entre eles</b> (WebRTC), sem servidor no meio do jogo.</p></div>
+            <div class="net-step"><b><i>2</i>Conecta sozinho</b><p>Os aparelhos se apresentam pelo lobby e a partida roda <b>direto entre eles</b> (WebRTC). Se a operadora de um dos lados bloquear a conexão direta — comum no 4G/5G — o jogo <b>tenta de novo sozinho via servidor relay</b>, sem você fazer nada.</p></div>
             <div class="net-step"><b><i>3</i>Negociem e joguem</b><p>No lobby vocês <b>negociam a aposta</b> e jogam a série melhor de 1, 3, 5 ou 7, alternando a saída.</p></div>
           </div>
-          <p class="local-note">Mesas públicas ficam visíveis para quem estiver no jogo: aparecem só seu <b>nome de jogador, bandeira, classe</b> e os dados da mesa — nada de senha ou progresso. Ao sentar numa mesa, o host vê também seu saldo e taco, para fechar a aposta. Bluetooth entre celulares não funciona para isso dentro do navegador — a conexão é por Wi-Fi/internet. Na bola preta vale a regra dos desafios: <b>o adversário escolhe a caçapa da 8</b> (errar pode tentar de novo; encaçapar no buraco errado perde). A aposta vale os <b>pontos do perfil de cada um</b> e liquida no fim da série; o rank mundial offline não muda. Use o <b>Chrome</b> nos dois aparelhos e mantenha o jogo aberto enquanto espera alguém sentar.</p>
+          <p class="local-note">Mesas públicas ficam visíveis para quem estiver no jogo: aparecem só seu <b>nome de jogador, bandeira, classe</b> e os dados da mesa — nada de senha ou progresso. Ao sentar numa mesa, o host vê também seu saldo e taco, para fechar a aposta. Bluetooth entre celulares não funciona para isso dentro do navegador — a conexão é pela internet, entre quaisquer redes (Wi-Fi ou dados móveis). No lobby e na bandeja da partida aparece, de forma discreta, se vocês estão em <b>conexão direta</b> ou <b>via relay</b>. Na bola preta vale a regra dos desafios: <b>o adversário escolhe a caçapa da 8</b> (errar pode tentar de novo; encaçapar no buraco errado perde). A aposta vale os <b>pontos do perfil de cada um</b> e liquida no fim da série; o rank mundial offline não muda. Use o <b>Chrome</b> nos dois aparelhos e mantenha o jogo aberto enquanto espera alguém sentar.</p>
           <div id="netConnCard"></div>
         </div>
       </div>
@@ -1634,7 +1634,7 @@
       <li><b>Aposta de pontos (desafios):</b> a aposta é <b>negociada</b> antes da partida. Você propõe um valor e o adversário pode <b>aceitar</b>, <b>recusar a aposta</b> (joga sem apostar — ou até recusar o desafio, se o valor for alto demais para ele) ou fazer uma <b>contra-aposta</b> com outro valor; aí você aceita, contrapropõe de novo (até 3 contrapropostas) ou joga sem apostar. Vale também ao contrário: convites recebidos com aposta podem ser <b>contra-apostados</b> por você. Fechada a aposta, quem vence leva os pontos apostados do adversário <b>além</b> dos pontos normais da partida; quem perde, perde o valor apostado do saldo (nunca abaixo de zero, e nunca dá para apostar mais do que você tem).</li>
       <li><b>Efeito:</b> onde o taco pega na branca vira rotação de verdade: <b>em cima (12h)</b> ela avança após o choque, <b>embaixo (6h)</b> ela volta, <b>nas laterais (3h/9h)</b> ela curva e muda o ângulo do rebote na tabela — diagonais combinam os dois. O efeito decai com a distância e o atributo Efeito do taco intensifica. A linha de desvio da mira já dobra conforme o efeito escolhido.</li>
       <li><b>Modalidades:</b> no menu <b>Jogo</b> dá para escolher Bola 8, Sinuquinha Brasileira, Bola 9, Bola 10, Snooker Inglês, Carambola, Desafio 3-Ball e Billiards Golf — cada uma com a regra resumida na tela de escolha. As modalidades novas valem pontos da loja contra a IA, mas não mexem no rank mundial (rank, torneios e desafios são Bola 8).</li>
-      <li><b>Partidas online (2 aparelhos):</b> na aba <b>Online</b> você cria uma <b>mesa pública</b> (10 salas prontas ou personalizada) e ela <b>aparece automaticamente</b> para todo mundo que estiver com o jogo aberto na aba — quem quiser joga toca em <b>Sentar</b> e os aparelhos conectam sozinhos, sem código. Para jogar só com um amigo, crie uma <b>mesa privada</b>: ela não aparece na lista e ele entra com um <b>código curto de 5 letras</b>. Como o navegador não descobre aparelhos na rede local sozinho, a apresentação usa um serviço público de presença só para anunciar as mesas; o jogo em si roda <b>direto entre os aparelhos</b> (WebRTC), na <b>mesma rede Wi-Fi ou pela internet</b>. Se esse serviço estiver fora do ar, a tela avisa e continua disponível a <b>conexão manual por código longo</b> (reserva). Bluetooth não funciona para isso no navegador. No lobby vocês negociam a <b>aposta</b> (propor, aceitar, recusar, contra-apostar — nunca acima do menor saldo) e jogam a série <b>melhor de 1, 3, 5 ou 7</b>, alternando a saída. Na bola preta, o adversário escolhe a caçapa da 8. A aposta liquida no fim da série com os pontos do perfil de cada um; desistir no meio paga a aposta, e queda de conexão pausa a série para reconectar pelo lobby (sem código) ou pela troca manual, sem liquidar nada. O rank mundial offline não muda com partidas online.</li>
+      <li><b>Partidas online (2 aparelhos):</b> na aba <b>Online</b> você cria uma <b>mesa pública</b> (10 salas prontas ou personalizada) e ela <b>aparece automaticamente</b> para todo mundo que estiver com o jogo aberto na aba — quem quiser joga toca em <b>Sentar</b> e os aparelhos conectam sozinhos, sem código. Para jogar só com um amigo, crie uma <b>mesa privada</b>: ela não aparece na lista e ele entra com um <b>código curto de 5 letras</b>. Como o navegador não descobre aparelhos na rede local sozinho, a apresentação usa um serviço público de presença só para anunciar as mesas; o jogo em si roda entre os aparelhos (WebRTC) <b>pela internet, entre redes diferentes</b> — mesma Wi-Fi, Wi-Fi contra 4G/5G, tanto faz: a conexão tenta primeiro <b>direta</b> e, se a operadora de um dos lados bloquear (NAT/CGNAT, comum nos dados móveis), o jogo <b>tenta de novo automaticamente via servidor relay</b> (TURN), sem ninguém precisar fazer nada. Se mesmo assim não conectar, a tela avisa e sugere trocar de rede (Wi-Fi ↔ dados móveis). Se esse serviço estiver fora do ar, a tela avisa e continua disponível a <b>conexão manual por código longo</b> (reserva). Bluetooth não funciona para isso no navegador. No lobby vocês negociam a <b>aposta</b> (propor, aceitar, recusar, contra-apostar — nunca acima do menor saldo) e jogam a série <b>melhor de 1, 3, 5 ou 7</b>, alternando a saída. Na bola preta, o adversário escolhe a caçapa da 8. A aposta liquida no fim da série com os pontos do perfil de cada um; desistir no meio paga a aposta, e queda de conexão pausa a série para reconectar pelo lobby (sem código) ou pela troca manual, sem liquidar nada. O rank mundial offline não muda com partidas online.</li>
       <li><b>Rank mundial e torneios:</b> você entra no ranking offline com 1.500 rivais de mais de 100 nacionalidades, em 12 classes (de Amador a Lenda Mundial, com o <b>Top 5 Mundial</b> para as posições #2 a #5 e o <b>Rei da Sinuca</b>, classe exclusiva do #1 do mundo). Vencer partidas e torneios sobe seu <b>rating (RP)</b> — separado dos pontos da loja. Cada classe tem 3 torneios mata-mata; os de classes superiores desbloqueiam conforme você sobe — os do Top 5 só para quem está entre #2 e #5, e os do Rei da Sinuca só para o número 1.</li>
       <li><b>Conta e desafios:</b> seu jogador (nome, país e avatar) fica salvo neste aparelho, com progresso próprio por perfil. Na <b>Sala Global</b> cada jogador mostra bandeira, país, partidas, vitórias e derrotas. Nas <b>Partidas Desafiantes</b> você desafia quem está disponível — e pode ser desafiado nos menus, com opção de pausar os convites.</li>
       <li><b>Pontos e tacos:</b> contra o computador, cada partida rende pontos (vitória vale muito mais; derrota rende uma consolação). A conta considera as bolas que sobraram do adversário, suas tacadas, brancas derrubadas, bolas erradas, o tempo de partida e o nível do computador. Com os pontos você compra tacos melhores na loja — cada um muda força, mira, efeito e estabilidade de verdade.</li>
@@ -6648,7 +6648,11 @@ function toggleInvites(){
    ------------------------------------------------------------
    Página estática, sem servidor próprio: a conexão real entre os
    dois aparelhos é WebRTC (canal de dados), que funciona na mesma
-   rede Wi-Fi e também pela internet. Sem servidor de sinalização,
+   rede Wi-Fi e também pela internet, entre redes diferentes
+   (v23: servidores STUN + TURN/relay públicos na configuração ICE
+   e nova tentativa automática forçando relay quando a conexão
+   direta não atravessa o NAT/CGNAT da operadora — comum no
+   4G/5G). Sem servidor de sinalização,
    a apresentação dos aparelhos é feita por códigos de convite e
    resposta (copiar e colar — WhatsApp, e-mail, pessoalmente).
    Bluetooth entre celulares não é viável dentro do navegador e
@@ -6676,7 +6680,59 @@ var NET_ROOMS = [
   {name:"Arena Paulista",     desc:"Série média com aposta justa, no ritmo da cidade.", bestOf:5, bet:100,  ball:10, color:"#2456c8"},
   {name:"Mesa da Lenda",      desc:"O topo do clube: melhor de 7 e a maior aposta das salas.", bestOf:7, bet:1000, ball:7,  color:"#8a2432"}
 ];
-var NET_ICE = [{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}];
+/* ICE para funcionar para TODOS, não só na mesma rede:
+   - STUN descobre o endereço público de cada aparelho (conexão direta
+     atravessa a maioria dos roteadores domésticos);
+   - TURN (relay público OpenRelay/Metered, credenciais públicas do
+     projeto) repassa o tráfego quando o NAT é simétrico/CGNAT —
+     típico de 4G/5G e algumas operadoras — e a direta não passa.
+   Portas 80/443 e variantes TCP/TLS atravessam redes que bloqueiam
+   UDP. O ICE tenta direto primeiro (candidato host/srflx tem
+   prioridade) e só usa relay se precisar; se mesmo assim falhar, o
+   jogo tenta de novo uma vez forçando relay (iceTransportPolicy). */
+var NET_ICE = [
+  {urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302",
+         "stun:stun2.l.google.com:19302","stun:stun.cloudflare.com:3478"]},
+  {urls:["turn:openrelay.metered.ca:80",
+         "turn:openrelay.metered.ca:443",
+         "turn:openrelay.metered.ca:80?transport=tcp",
+         "turn:openrelay.metered.ca:443?transport=tcp",
+         "turns:openrelay.metered.ca:443?transport=tcp"],
+   username:"openrelayproject", credential:"openrelayproject"}
+];
+var netForceRelayNext=false; /* conexão manual falhou: próxima troca de códigos força relay */
+function netIceConfig(mode){
+  return {iceServers:NET_ICE, iceTransportPolicy:(mode==="relay"?"relay":"all")};
+}
+/* decisão pura da nova tentativa via relay (testável fora do navegador) */
+function netShouldRelayRetry(st){
+  return !!(st && !st.connected && !st.leaving && !st.relayRetried &&
+            st.iceMode!=="relay" && st.viaLobby);
+}
+/* tipo da conexão a partir das estatísticas WebRTC: "relay" se algum
+   lado do par selecionado é candidato relay, senão "direta" */
+function netKindFromStats(list){
+  var byId={}, pair=null, i, r;
+  for (i=0;i<list.length;i++){ r=list[i]; if (r && r.id) byId[r.id]=r; }
+  for (i=0;i<list.length && !pair;i++){ r=list[i];
+    if (r && r.type==="transport" && r.selectedCandidatePairId &&
+        byId[r.selectedCandidatePairId]) pair=byId[r.selectedCandidatePairId]; }
+  if (!pair) for (i=0;i<list.length && !pair;i++){ r=list[i];
+    if (r && r.type==="candidate-pair" && r.selected) pair=r; }
+  if (!pair) for (i=0;i<list.length && !pair;i++){ r=list[i];
+    if (r && r.type==="candidate-pair" && r.nominated && r.state==="succeeded") pair=r; }
+  if (!pair) return null;
+  var local=byId[pair.localCandidateId], remote=byId[pair.remoteCandidateId];
+  if ((local && local.candidateType==="relay") ||
+      (remote && remote.candidateType==="relay")) return "relay";
+  return (local || remote) ? "direta" : null;
+}
+function netConnKindText(){
+  if (!net || !net.connKind) return "";
+  return net.connKind==="relay"
+    ? "conexão via relay (a rede de um dos lados não aceitou conexão direta)"
+    : "conexão direta entre os aparelhos";
+}
 var NET_PEERS_KEY = "sinuca-clube-v19-online-conhecidos";
 
 function netEl(id){ return document.getElementById(id); }
@@ -6736,7 +6792,9 @@ function netFreshSession(role, room, sid){
     myShotSeq:0, currentShotId:null,
     pingTimer:null, aimTimer:null, lastAimSig:"", lastPlaceSent:0,
     disconnectTimer:null, connectTimer:null, resume:false, betInitDone:false,
-    endFallbackTimer:null, modalKind:null
+    endFallbackTimer:null, modalKind:null,
+    iceMode:"all", relayRetried:false, awaitingRelay:false, connKind:null,
+    attempt:0, peerAttempt:0, connectFailedFinal:false, offerAt:0
   };
   s.players[s.localSeat] = netPlayerFromInfo(netMyInfo());
   return s;
@@ -6761,25 +6819,61 @@ function netTrimSdp(sdp){
   });
   return keep.join("\r\n") + "\r\n";
 }
-function netWaitIce(pc){
+/* Espera a coleta de candidatos ICE antes de enviar a oferta/resposta
+   (sinalização de uma vez só, sem trickle). Importante esperar o
+   candidato RELAY aparecer: sem ele no SDP, redes com NAT simétrico
+   nunca conectam. Mas não segura demais: com relay em mãos, uma
+   folga curta coleta as variantes (UDP/TCP/TLS); sem relay à vista,
+   segue com o que tem — a nova tentativa forçando relay espera mais.
+   Resolve com os tipos de candidato coletados. Chamar ANTES de
+   setLocalDescription para não perder os primeiros candidatos. */
+function netWaitIce(pc, relayOnly){
   return new Promise(function(resolve){
-    if (pc.iceGatheringState==="complete"){ resolve(); return; }
-    var done=false;
-    function finish(){ if (!done){ done=true; resolve(); } }
-    pc.addEventListener("icegatheringstatechange", function(){
-      if (pc.iceGatheringState==="complete") finish();
+    var done=false, types={}, grace=null;
+    function finish(){
+      if (done) return;
+      done=true;
+      if (grace) clearTimeout(grace);
+      resolve(types);
+    }
+    function check(){
+      if (pc.iceGatheringState==="complete"){ finish(); return; }
+      if (types.relay && !grace)
+        grace=setTimeout(finish, relayOnly ? 900 : (types.srflx ? 700 : 1500));
+    }
+    pc.addEventListener("icecandidate", function(ev){
+      if (ev && ev.candidate && ev.candidate.candidate){
+        var m=/ typ ([a-z]+)/.exec(ev.candidate.candidate);
+        if (m) types[m[1]]=true;
+      }
+      check();
     });
-    setTimeout(finish, 3500); /* candidatos da rede local chegam rápido */
+    pc.addEventListener("icegatheringstatechange", check);
+    setTimeout(function(){
+      if (!relayOnly && (types.srflx || types.host)) finish();
+    }, 3200);
+    setTimeout(finish, relayOnly ? 9000 : 6500);
+    check();
   });
 }
+function netRelayCandidateMissing(types){
+  return !!(net && net.iceMode==="relay" && !(types && types.relay));
+}
 function netRtcSupported(){ return typeof RTCPeerConnection!=="undefined"; }
-function netNewPeer(){
-  var pc = new RTCPeerConnection({iceServers:NET_ICE});
+function netNewPeer(mode){
+  if (net){
+    net.iceMode=(mode==="relay" ? "relay" : "all");
+    net.attempt=(net.attempt||0)+1;
+    net.connectFailedFinal=false;
+    net.connKind=null;
+  }
+  var pc = new RTCPeerConnection(netIceConfig(mode));
   pc.addEventListener("connectionstatechange", function(){
     if (!net || net.pc!==pc || net.leaving) return;
     var st = pc.connectionState;
     if (st==="connected"){
       net.unstable=false;
+      netDetectConnKind(pc);
       if (net.disconnectTimer){ clearTimeout(net.disconnectTimer); net.disconnectTimer=null; }
       netRenderTray(); netRenderConnCard();
     } else if (st==="disconnected"){
@@ -6803,10 +6897,44 @@ function netNewPeer(){
   });
   return pc;
 }
+/* descobre se a partida está rodando direta ou via relay e mostra
+   de forma discreta no cartão de conexão, no lobby e na bandeja */
+function netDetectConnKind(pc){
+  if (!pc || typeof pc.getStats!=="function") return;
+  pc.getStats().then(function(stats){
+    if (!net || net.pc!==pc || !net.connected) return;
+    var list=[];
+    stats.forEach(function(r){ list.push(r); });
+    var kind=netKindFromStats(list);
+    if (kind && kind!==net.connKind){
+      net.connKind=kind;
+      netRenderConnCard(); netRenderTray();
+      if (!net.started) netRenderLobby();
+    }
+  }).catch(function(){});
+}
+/* aviso de conexão em todas as superfícies visíveis (lobby, host,
+   fluxo manual e modal de reconexão) */
+function netSetConnNote(text, kind){
+  if (net && net.modalKind==="reconnect") netReconStatus(text, kind);
+  if (typeof sig!=="undefined" && sig){
+    if (net && net.role==="host" && sig.myTable){
+      sig.hostNote=text; sig.hostNoteKind=kind||"";
+    } else {
+      sigSetJoinStatus(text, kind);
+    }
+    sigRender();
+  }
+  netSetFlowStatus(net && net.role==="host" ? "host" : "join", text, kind);
+}
 function netAttachDc(dc){
   dc.addEventListener("open", function(){
     if (!net || net.dc!==dc) return;
     net.connected=true; net.unstable=false; net.lastSeen=Date.now();
+    net.relayRetried=false; net.awaitingRelay=false; net.connectFailedFinal=false;
+    if (net.pc){ netDetectConnKind(net.pc);
+      var pcRef=net.pc;
+      setTimeout(function(){ netDetectConnKind(pcRef); }, 2500); }
     if (net.connectTimer){ clearTimeout(net.connectTimer); net.connectTimer=null; }
     netSend({t:"hello", sid:net.sid, resume:!!net.resume, info:netMyInfo()});
     netStartTimers();
@@ -6861,21 +6989,52 @@ function netAimTick(){
   netSend({t:"aim", angle:aimAngle, power:+els.power.value, spinX:spin.x, spinY:spin.y,
            placing:!!placing, placeX:placePos.x, placeY:placePos.y});
 }
-function netConnectFailed(){
-  if (!net || net.connected) return;
-  if (typeof sigOnConnectFailed==="function") sigOnConnectFailed();
-  var msg="Não consegui conectar os aparelhos. Confira se os dois estão com o jogo aberto (Chrome) e tente de novo — sentando na mesa outra vez ou, no modo manual, com um código novo colado inteiro. Na mesma rede Wi-Fi costuma funcionar sempre; pela internet, alguns roteadores/operadoras bloqueiam a conexão direta.";
-  netSetFlowStatus(net.role==="host"?"host":"join", msg, "err");
-  if (net.modalKind==="reconnect"){
-    var el=netEl("netReconStatus");
-    if (el){ el.textContent=msg; el.className="net-status show err"; }
+function netViaLobby(){
+  return !!(net && net.peerSigId && typeof sig!=="undefined" && sig &&
+            sig.state==="online");
+}
+/* A conexão direta não atravessou a rede de um dos lados (NAT
+   simétrico/CGNAT, comum no 4G/5G): tenta de novo UMA vez forçando
+   o servidor relay, re-trocando a sinalização pelo lobby, sem o
+   jogador precisar fazer nada. No modo manual não há como re-trocar
+   sozinho: a próxima troca de códigos já sai forçando relay. */
+function netTryRelayRetry(){
+  if (!netShouldRelayRetry({connected:net.connected, leaving:net.leaving,
+        relayRetried:net.relayRetried, iceMode:net.iceMode,
+        viaLobby:netViaLobby()})) return false;
+  net.relayRetried=true;
+  if (net.connectTimer){ clearTimeout(net.connectTimer); net.connectTimer=null; }
+  netSetConnNote("A conexão direta não passou nesta rede (comum no 4G/5G e em algumas operadoras). Tentando de novo automaticamente via servidor relay — pode levar alguns segundos, mantenha o jogo aberto nos dois aparelhos…", "");
+  if (net.role==="host"){
+    sigHostOffer(net.peerSigId, null, true, true);
+  } else {
+    net.awaitingRelay=true;
+    sigPublish(sigInboxTopic(net.peerSigId),
+      {k:"relay-retry", from:sig.myId, sid:net.sid});
+    netArmConnectTimeout(); /* espera a nova oferta (relay) do host */
   }
+  return true;
+}
+function netConnectFailed(){
+  if (!net || net.connected || net.leaving || net.connectFailedFinal) return;
+  if (netTryRelayRetry()) return;
+  net.connectFailedFinal=true;
+  net.awaitingRelay=false;
+  if (net.connectTimer){ clearTimeout(net.connectTimer); net.connectTimer=null; }
+  /* manual: a próxima troca de códigos força relay automaticamente */
+  if (!netViaLobby() && net.iceMode!=="relay") netForceRelayNext=true;
+  if (typeof sigOnConnectFailed==="function") sigOnConnectFailed();
+  var msg=(net.relayRetried || net.iceMode==="relay")
+    ? "Não consegui conectar os aparelhos — tentei a conexão direta e também via servidor relay, e a rede de um dos lados bloqueou. Dicas que costumam resolver: um dos dois trocar de rede (Wi-Fi ↔ dados móveis), desligar VPN se houver, manter o jogo aberto no Chrome nos dois aparelhos e tentar de novo."
+    : "Não consegui conectar os aparelhos desta vez. Confira se os dois estão com o jogo aberto (Chrome) e tente de novo — sentando na mesa outra vez ou, no modo manual, com um código novo (a próxima troca manual já força o servidor relay). Se continuar, um dos dois trocar de rede (Wi-Fi ↔ dados móveis) costuma resolver.";
+  netSetConnNote(msg, "err");
 }
 function netArmConnectTimeout(){
   if (net.connectTimer) clearTimeout(net.connectTimer);
+  var ms=net.awaitingRelay ? 20000 : (net.iceMode==="relay" ? 30000 : 25000);
   net.connectTimer=setTimeout(function(){
     if (net && !net.connected) netConnectFailed();
-  }, 25000);
+  }, ms);
 }
 /* ---------- host: criar sala e convite ---------- */
 function netSelectRoom(room){
@@ -6904,19 +7063,29 @@ async function netHostCreateInvite(){
   if (!netRtcSupported()){ netSetFlowStatus("host","Este navegador não suporta WebRTC. Abra o jogo no Chrome dos dois aparelhos.","err"); return; }
   netCleanupConnection();
   net = netFreshSession("host", netDraft);
-  netSetFlowStatus("host","Gerando o código de convite…","");
+  var relayMode=netForceRelayNext; netForceRelayNext=false;
+  net.relayRetried=relayMode;
+  netSetFlowStatus("host", relayMode
+    ? "Gerando o código de convite via servidor relay (a conexão direta não passou da última vez)…"
+    : "Gerando o código de convite…","");
   try{
-    net.pc = netNewPeer();
+    net.pc = netNewPeer(relayMode ? "relay" : "all");
     net.dc = net.pc.createDataChannel("sinuca", {ordered:true});
     netAttachDc(net.dc);
     var offer = await net.pc.createOffer();
+    var iceDone = netWaitIce(net.pc, relayMode);
     await net.pc.setLocalDescription(offer);
-    await netWaitIce(net.pc);
+    var iceTypes = await iceDone;
+    if (netRelayCandidateMissing(iceTypes)){
+      netSetFlowStatus("host","O servidor relay não respondeu nesta rede. Troque de rede (Wi-Fi ↔ dados móveis), desligue VPN se houver e gere o convite de novo.","err");
+      return;
+    }
     var code = netEncodeCode({v:1, kind:"offer", sid:net.sid, room:net.room,
+      relay:relayMode?1:0,
       host:netMyInfo(), sdp:netTrimSdp(net.pc.localDescription.sdp)});
     netEl("netInviteCode").value=code;
     netEl("netInviteWrap").style.display="";
-    netSetFlowStatus("host","Convite pronto ("+code.length+" caracteres). Envie para o amigo e aguarde o código de resposta dele — deixe esta tela aberta.","ok");
+    netSetFlowStatus("host","Convite pronto ("+code.length+" caracteres)"+(relayMode?", via servidor relay":"")+". Envie para o amigo e aguarde o código de resposta dele — deixe esta tela aberta.","ok");
     netRenderOnlinePanel();
   }catch(e){
     netSetFlowStatus("host","Não foi possível gerar o convite neste navegador. Tente no Chrome, com o Wi-Fi ligado.","err");
@@ -6970,18 +7139,28 @@ async function netGuestCreateAnswer(){
   netCleanupConnection();
   net = netFreshSession("guest", obj.room||{}, obj.sid);
   net.players[0]=netPlayerFromInfo(obj.host);
-  netSetFlowStatus("join","Gerando seu código de resposta…","");
+  var relayMode=!!obj.relay || netForceRelayNext; netForceRelayNext=false;
+  net.relayRetried=relayMode;
+  netSetFlowStatus("join", relayMode
+    ? "Gerando seu código de resposta via servidor relay…"
+    : "Gerando seu código de resposta…","");
   try{
-    net.pc = netNewPeer();
+    net.pc = netNewPeer(relayMode ? "relay" : "all");
     net.pc.addEventListener("datachannel", function(ev){
       if (!net) return;
       net.dc=ev.channel; netAttachDc(net.dc);
     });
     await net.pc.setRemoteDescription({type:"offer", sdp:obj.sdp});
     var answer = await net.pc.createAnswer();
+    var iceDone = netWaitIce(net.pc, relayMode);
     await net.pc.setLocalDescription(answer);
-    await netWaitIce(net.pc);
+    var iceTypes = await iceDone;
+    if (netRelayCandidateMissing(iceTypes)){
+      netSetFlowStatus("join","O servidor relay não respondeu nesta rede. Troque de rede (Wi-Fi ↔ dados móveis), desligue VPN se houver e peça um convite novo ao host.","err");
+      return;
+    }
     var code = netEncodeCode({v:1, kind:"answer", sid:net.sid,
+      relay:relayMode?1:0,
       guest:netMyInfo(), sdp:netTrimSdp(net.pc.localDescription.sdp)});
     netEl("netAnswerCode").value=code;
     netEl("netAnswerWrap").style.display="";
@@ -7638,13 +7817,21 @@ async function netReconnectHostGen(){
     if (net.dc){ try{net.dc.close();}catch(e){} }
     if (net.pc){ try{net.pc.close();}catch(e){} }
     net.resume=true; net.peerHello=false;
-    net.pc=netNewPeer();
+    var relayMode=netForceRelayNext; netForceRelayNext=false;
+    net.relayRetried=relayMode;
+    net.pc=netNewPeer(relayMode ? "relay" : "all");
     net.dc=net.pc.createDataChannel("sinuca", {ordered:true});
     netAttachDc(net.dc);
     var offer=await net.pc.createOffer();
+    var iceDone=netWaitIce(net.pc, relayMode);
     await net.pc.setLocalDescription(offer);
-    await netWaitIce(net.pc);
+    var iceTypes=await iceDone;
+    if (netRelayCandidateMissing(iceTypes)){
+      netReconStatus("O servidor relay não respondeu nesta rede. Troque de rede (Wi-Fi ↔ dados móveis) e gere o convite de novo.","err");
+      return;
+    }
     var code=netEncodeCode({v:1, kind:"offer", sid:net.sid, room:net.room,
+      relay:relayMode?1:0,
       host:netMyInfo(), sdp:netTrimSdp(net.pc.localDescription.sdp)});
     netEl("netReconCode").value=code;
     netEl("netReconWrap").style.display="";
@@ -7676,16 +7863,24 @@ async function netReconnectGuestGen(){
     if (net.dc){ try{net.dc.close();}catch(e){} }
     if (net.pc){ try{net.pc.close();}catch(e){} }
     net.sid=obj.sid; net.resume=true; net.peerHello=false;
-    net.pc=netNewPeer();
+    var relayMode=!!obj.relay || netForceRelayNext; netForceRelayNext=false;
+    net.relayRetried=relayMode;
+    net.pc=netNewPeer(relayMode ? "relay" : "all");
     net.pc.addEventListener("datachannel", function(ev){
       if (!net) return;
       net.dc=ev.channel; netAttachDc(net.dc);
     });
     await net.pc.setRemoteDescription({type:"offer", sdp:obj.sdp});
     var answer=await net.pc.createAnswer();
+    var iceDone=netWaitIce(net.pc, relayMode);
     await net.pc.setLocalDescription(answer);
-    await netWaitIce(net.pc);
+    var iceTypes=await iceDone;
+    if (netRelayCandidateMissing(iceTypes)){
+      netReconStatus("O servidor relay não respondeu nesta rede. Troque de rede (Wi-Fi ↔ dados móveis) e peça um convite novo ao host.","err");
+      return;
+    }
     var code=netEncodeCode({v:1, kind:"answer", sid:net.sid,
+      relay:relayMode?1:0,
       guest:netMyInfo(), sdp:netTrimSdp(net.pc.localDescription.sdp)});
     netEl("netReconCode").value=code;
     netEl("netReconWrap").style.display="";
@@ -7780,6 +7975,7 @@ function netRenderConnCard(){
     box.innerHTML='<div class="net-status show ok"><span class="online-dot" aria-hidden="true"></span>'+
       "Conectado com <b>"+esc(peer.name)+"</b> na sala <b>"+esc(net.room.name)+"</b>"+
       (net.started ? " — série "+net.score[0]+" × "+net.score[1]+" (melhor de "+net.room.bestOf+")" : " — vocês estão no lobby")+
+      (netConnKindText() ? " · "+netConnKindText() : "")+
       (net.unstable ? " · <b>conexão instável</b>" : "")+".</div>";
   } else if (net && !net.connected && net.peerHello){
     box.innerHTML='<div class="net-status show err">Conexão com <b>'+esc(netPeer()?netPeer().name:"o adversário")+
@@ -7847,7 +8043,8 @@ function netRenderLobby(){
   box.style.display="";
   box.innerHTML='<div class="menu-grid"><div class="menu-card wide">'+
     '<h3><span class="menu-ico" style="background:#0d6e4f"><span>8</span></span>Lobby — '+esc(net.room.name)+"</h3>"+
-    "<p>Bola 8 · <b>melhor de "+net.room.bestOf+"</b> (vence quem fizer "+netNeeded()+") · saída alternada, host sai no primeiro jogo · na bola preta, o adversário escolhe a caçapa da 8.</p>"+
+    "<p>Bola 8 · <b>melhor de "+net.room.bestOf+"</b> (vence quem fizer "+netNeeded()+") · saída alternada, host sai no primeiro jogo · na bola preta, o adversário escolhe a caçapa da 8."+
+    (netConnKindText() ? " Vocês estão em <b>"+netConnKindText()+"</b>." : "")+"</p>"+
     '<div class="lobby-players">'+netPlayerCardHTML(net.players[0],0)+
     '<div class="lobby-vs">VS</div>'+netPlayerCardHTML(net.players[1],1)+"</div>"+
     '<div class="bet-log show" aria-live="polite" aria-label="Negociação da aposta">'+logHTML+"</div>"+
@@ -7937,6 +8134,7 @@ function netRenderTray(){
       "</b> (melhor de "+net.room.bestOf+", jogo "+Math.max(1,net.gameNo)+")"+
       (net.betAgreed>0?" · aposta <b>"+fmtPts(net.betAgreed)+" pts</b>":" · sem aposta")+
       " · "+(net.connected?(net.unstable?"conexão instável":"conectado com "+esc(peer?peer.name:"")):"desconectado")+
+      (net.connected && netConnKindText() ? " · "+netConnKindText() : "")+
       (net.corrections?" · sincronizações do host: "+net.corrections:"");
   } else {
     el.style.display="none";
@@ -7950,7 +8148,8 @@ function netRenderTray(){
    a apresentação usa um serviço público de presença/sinalização
    (broker MQTT público via WebSocket seguro) só para anunciar
    mesas/jogadores e trocar a sinalização WebRTC. O jogo em si
-   continua ponto a ponto entre os dois aparelhos.
+   roda entre os dois aparelhos — direto quando a rede permite,
+   via relay TURN quando o NAT/CGNAT bloqueia (v23).
    - Mesa pública: aparece na lista de quem estiver na aba
      Online; tocar em "Sentar" conecta automaticamente.
    - Mesa privada: não aparece na lista; o amigo entra com um
@@ -8156,7 +8355,7 @@ var sig={
   heartbeatTimer:null, pruneTimer:null, reconnectTimer:null,
   attempts:0, everOnline:false, lastRecv:0, lastSent:0,
   renderSig:"", renderTimer:null, joinStatus:"", joinStatusKind:"",
-  hostNote:"", privStatus:"", privStatusKind:""
+  hostNote:"", hostNoteKind:"", privStatus:"", privStatusKind:""
 };
 sig.presence=sigPresenceStore(sig.myId);
 
@@ -8346,6 +8545,18 @@ function sigOnInbox(msg){
         (!net.peerSigId || net.peerSigId===msg.from))
       sigHostOffer(msg.from, null, true);
   }
+  else if (msg.k==="relay-retry"){
+    /* convidado detectou que a direta não passou: host re-oferece
+       forçando relay (se já acabou de re-oferecer, não duplica) */
+    if (net && net.role==="host" && !net.connected && !net.leaving &&
+        !net.connectFailedFinal && msg.sid===net.sid &&
+        (!net.peerSigId || net.peerSigId===msg.from) &&
+        Date.now()-(net.offerAt||0)>3000){
+      net.relayRetried=true;
+      netSetConnNote("A conexão direta não passou nesta rede (comum no 4G/5G e em algumas operadoras). Tentando de novo automaticamente via servidor relay — pode levar alguns segundos, mantenha o jogo aberto nos dois aparelhos…", "");
+      sigHostOffer(msg.from, null, true, true);
+    }
+  }
 }
 function sigOnPriv(code, msg){
   if (msg.from===sig.myId) return;
@@ -8506,8 +8717,9 @@ function sigSit(hostId, hostName, tid, room, priv, code){
 }
 function sigCancelSit(){
   ensureAudio();
-  if (sig.joinPending && sig.joinPending.state==="waiting")
+  if (sig.joinPending)
     sigPublish(sigInboxTopic(sig.joinPending.hostId), {k:"sit-cancel", from:sig.myId});
+  if (net && !net.connected) netCleanupConnection();
   sigClearJoinPending();
   sigSetJoinStatus("","");
   sigSetPrivStatus("","");
@@ -8530,7 +8742,21 @@ function sigOnSitRequest(msg){
   sigRender();
   sigHostOffer(msg.from, msg.info, false);
 }
-async function sigHostOffer(guestId, guestInfo, resume){
+/* se quem sentou não completar a conexão, a mesa reabre sozinha
+   (re-armado na nova tentativa via relay para não reabrir no meio) */
+function sigArmHostReopen(guestId){
+  setTimeout(function(){
+    if (sig.myTable && sig.myTable.state==="connecting" && sig.myTable.guestId===guestId &&
+        !(net && net.connected) && !(net && net.awaitingRelay)){
+      if (net && !net.connected) netCleanupConnection();
+      sig.myTable.state="open"; sig.myTable.guestId=null; sig.myTable.guestName=null;
+      sig.hostNote="O jogador não completou a conexão — sua mesa reabriu e voltou para a lista.";
+      sig.hostNoteKind="err";
+      sigAnnounceNow(); sigRender();
+    }
+  }, 40000);
+}
+async function sigHostOffer(guestId, guestInfo, resume, relay){
   try{
     if (!resume){
       netCleanupConnection();
@@ -8542,41 +8768,40 @@ async function sigHostOffer(guestId, guestInfo, resume){
       net.resume=true; net.peerHello=false;
     }
     net.peerSigId=guestId;
-    net.pc=netNewPeer();
+    if (relay) net.relayRetried=true;
+    net.pc=netNewPeer(relay ? "relay" : "all");
     net.dc=net.pc.createDataChannel("sinuca", {ordered:true});
     netAttachDc(net.dc);
     var offer=await net.pc.createOffer();
+    var iceDone=netWaitIce(net.pc, !!relay);
     await net.pc.setLocalDescription(offer);
-    await netWaitIce(net.pc);
+    var iceTypes=await iceDone;
     if (!net || net.peerSigId!==guestId) return;
+    if (netRelayCandidateMissing(iceTypes)){ netConnectFailed(); return; }
     var sent=sigPublish(sigInboxTopic(guestId),
-      {k:"offer", from:sig.myId, sid:net.sid, resume:!!resume,
+      {k:"offer", from:sig.myId, sid:net.sid, resume:!!resume, relay:relay?1:0,
+       attempt:net.attempt,
        room:net.room, host:netMyInfo(), sdp:netTrimSdp(net.pc.localDescription.sdp)});
     if (!sent) throw new Error("lobby offline");
+    net.offerAt=Date.now();
     netArmConnectTimeout();
-    if (!resume){
-      /* se o convidado não completar, a mesa reabre sozinha */
-      setTimeout(function(){
-        if (sig.myTable && sig.myTable.state==="connecting" && sig.myTable.guestId===guestId &&
-            !(net && net.connected)){
-          if (net && !net.connected) netCleanupConnection();
-          sig.myTable.state="open"; sig.myTable.guestId=null; sig.myTable.guestName=null;
-          sig.hostNote="O jogador não completou a conexão — sua mesa reabriu e voltou para a lista.";
-          sigAnnounceNow(); sigRender();
-        }
-      }, 35000);
-    }
+    if (!resume || relay) sigArmHostReopen(guestId);
   }catch(e){
     if (!resume && sig.myTable && sig.myTable.state==="connecting"){
       sig.myTable.state="open"; sig.myTable.guestId=null; sig.myTable.guestName=null;
       sig.hostNote="Não foi possível conectar com quem sentou — sua mesa continua aberta.";
+      sig.hostNoteKind="err";
       sigAnnounceNow(); sigRender();
+    } else if (net && !net.connected && !net.leaving){
+      netConnectFailed();
     }
   }
 }
 function sigOnAnswer(msg){
   if (!net || net.role!=="host" || net.connected || !net.pc) return;
+  if (net.connectFailedFinal) return;
   if (msg.sid!==net.sid) return;
+  if (typeof msg.attempt==="number" && net.attempt && msg.attempt!==net.attempt) return;
   if (net.peerSigId && msg.from!==net.peerSigId) return;
   if (msg.guest) net.players[1]=netPlayerFromInfo(msg.guest);
   net.pc.setRemoteDescription({type:"answer", sdp:String(msg.sdp||"")})
@@ -8586,16 +8811,22 @@ function sigOnAnswer(msg){
 
 /* ---------- convidado recebe a oferta: resposta automática ---------- */
 async function sigOnOffer(msg){
-  var resume=!!msg.resume;
+  var resume=!!msg.resume || !!msg.relay;
   var expected=false;
-  if (resume){
-    expected=!!(net && net.role==="guest" && !net.connected && msg.sid===net.sid &&
-                (!net.peerSigId || net.peerSigId===msg.from));
+  if (net && net.role==="guest" && !net.connected && !net.leaving &&
+      !net.connectFailedFinal && msg.sid===net.sid &&
+      (!net.peerSigId || net.peerSigId===msg.from) &&
+      (resume || (sig.joinPending && sig.joinPending.hostId===msg.from))){
+    /* reconexão ou nova tentativa via relay da sessão atual */
+    expected=true; resume=true;
   } else if (sig.joinPending && sig.joinPending.hostId===msg.from &&
              sig.joinPending.state==="waiting"){
-    expected=true;
+    expected=true; resume=false;
   }
   if (!expected || !msg.sdp) return;
+  if (msg.relay){
+    netSetConnNote("A conexão direta não passou nesta rede (comum no 4G/5G e em algumas operadoras). Tentando de novo automaticamente via servidor relay — pode levar alguns segundos, mantenha o jogo aberto nos dois aparelhos…", "");
+  }
   if (sig.joinPending){
     sig.joinPending.state="connecting";
     if (sig.joinPending.timer){ clearTimeout(sig.joinPending.timer); sig.joinPending.timer=null; }
@@ -8611,18 +8842,23 @@ async function sigOnOffer(msg){
       net.resume=true; net.peerHello=false;
     }
     net.peerSigId=msg.from;
-    net.pc=netNewPeer();
+    net.peerAttempt=(typeof msg.attempt==="number") ? msg.attempt : 0;
+    if (msg.relay){ net.relayRetried=true; net.awaitingRelay=false; }
+    net.pc=netNewPeer(msg.relay ? "relay" : "all");
     net.pc.addEventListener("datachannel", function(ev){
       if (!net) return;
       net.dc=ev.channel; netAttachDc(net.dc);
     });
     await net.pc.setRemoteDescription({type:"offer", sdp:String(msg.sdp)});
     var answer=await net.pc.createAnswer();
+    var iceDone=netWaitIce(net.pc, !!msg.relay);
     await net.pc.setLocalDescription(answer);
-    await netWaitIce(net.pc);
+    var iceTypes=await iceDone;
     if (!net || net.peerSigId!==msg.from) return;
+    if (netRelayCandidateMissing(iceTypes)){ netConnectFailed(); return; }
     var sent=sigPublish(sigInboxTopic(msg.from),
-      {k:"answer", from:sig.myId, sid:net.sid, guest:netMyInfo(),
+      {k:"answer", from:sig.myId, sid:net.sid, attempt:net.peerAttempt,
+       guest:netMyInfo(),
        sdp:netTrimSdp(net.pc.localDescription.sdp)});
     if (!sent) throw new Error("lobby offline");
     netArmConnectTimeout();
@@ -8630,7 +8866,7 @@ async function sigOnOffer(msg){
     sigRender();
   }catch(e){
     sigClearJoinPending();
-    sigSetJoinStatus("Não foi possível conectar nessa mesa. Tente sentar de novo — na mesma rede Wi-Fi costuma funcionar sempre.","err");
+    netSetConnNote("Não foi possível conectar nessa mesa. Tente sentar de novo — funciona pela internet entre redes diferentes; se continuar falhando, um dos dois trocar de rede (Wi-Fi ↔ dados móveis) costuma resolver.","err");
     sigRender();
   }
 }
@@ -8691,6 +8927,7 @@ function sigSharePrivate(){
 /* ---------- ganchos com a sessão online existente ---------- */
 function sigOnConnected(){
   if (sig.myTable) sig.myTable.state="full";
+  sig.hostNote=""; sig.hostNoteKind="";
   /* mesa sai da lista na hora; presença continua como "jogando" */
   sigClearJoinPending();
   sigSetJoinStatus("","");
@@ -8710,11 +8947,12 @@ function sigOnConnectFailed(){
   if (sig.myTable && sig.myTable.state==="connecting" && !(net && net.connected)){
     sig.myTable.state="open"; sig.myTable.guestId=null; sig.myTable.guestName=null;
     sig.hostNote="A conexão com quem sentou não completou — sua mesa reabriu e voltou para a lista.";
+    sig.hostNoteKind="err";
     sigAnnounceNow();
   }
   if (sig.joinPending && sig.joinPending.state==="connecting"){
     sigClearJoinPending();
-    sigSetJoinStatus("Não consegui conectar os aparelhos. Confira se os dois estão no Chrome e tente sentar de novo — na mesma rede Wi-Fi costuma funcionar sempre.","err");
+    sigSetJoinStatus("Não consegui conectar os aparelhos, nem via servidor relay. Confira se os dois estão no Chrome e tente sentar de novo — se continuar, um dos dois trocar de rede (Wi-Fi ↔ dados móveis) costuma resolver.","err");
   }
   sigRender();
 }
@@ -8724,6 +8962,7 @@ function sigCanAutoReconnect(){
 function sigAutoReconnect(){
   ensureAudio();
   if (!net || !sigCanAutoReconnect()) return;
+  net.relayRetried=false; net.connectFailedFinal=false; net.awaitingRelay=false;
   if (net.role==="host"){
     sigHostOffer(net.peerSigId, null, true);
     netReconStatus("Reconectando pelo lobby, sem código… aguardando o outro aparelho.","");
@@ -8753,7 +8992,7 @@ function sigRender(){
     statusHTML='<div class="net-status show ok"><span class="sig-dot on" aria-hidden="true"></span>'+
       "<b>Lobby conectado</b> — "+onlineCount+" jogador"+(onlineCount===1?"":"es")+" online · "+
       tables.length+" mesa"+(tables.length===1?"":"s")+" aberta"+(tables.length===1?"":"s")+
-      ". Mesas públicas aparecem aqui em tempo real; o jogo roda direto entre os aparelhos.</div>";
+      ". Mesas públicas aparecem aqui em tempo real, para jogadores em qualquer rede; o jogo roda direto entre os aparelhos ou via relay, conforme a rede de cada um.</div>";
   } else if (sig.state==="connecting"){
     statusHTML='<div class="net-status show"><span class="sig-dot wait" aria-hidden="true"></span>'+
       "Conectando ao lobby de mesas…</div>";
@@ -8872,6 +9111,7 @@ function sigRenderHostPanel(){
     if (t.state==="connecting"){
       html='<div class="net-flow"><h4>'+esc(t.room.name)+"</h4>"+
         "<p><b>"+esc(t.guestName||"Um jogador")+" sentou na sua mesa!</b> Conectando os aparelhos…</p>"+
+        (sig.hostNote?'<p><b>'+esc(sig.hostNote)+"</b></p>":"")+
         '<div class="net-actions"><button class="btn" id="btnSigHostCancel" type="button">Fechar mesa</button></div></div>';
     } else if (t.priv){
       html='<div class="net-flow"><h4>Mesa privada aberta</h4>'+
@@ -8894,7 +9134,7 @@ function sigRenderHostPanel(){
         '<div class="net-actions"><button class="btn" id="btnSigHostCancel" type="button">Fechar mesa</button></div></div>';
     }
   } else if (sig.hostNote){
-    html='<div class="net-status show ok">'+esc(sig.hostNote)+"</div>";
+    html='<div class="net-status show '+(sig.hostNoteKind==="err"?"err":"ok")+'">'+esc(sig.hostNote)+"</div>";
   }
   if (box.getAttribute("data-sig")!==html){
     box.setAttribute("data-sig", html);
