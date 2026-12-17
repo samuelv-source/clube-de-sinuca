@@ -1104,7 +1104,7 @@
       </div>
       <div class="auth-card">
         <h2 id="authTitle">Criar seu jogador</h2>
-        <p style="margin:-4px 0 8px;font-size:12px;opacity:.6">v26 — mesa privada descoberta pelo lobby (sem depender de tópico dinâmico): procura de até 45s repetindo o pedido nos dois canais, com leitura rápida do canal 443 durante a procura; online entre redes diferentes, com relay automático</p>
+        <p style="margin:-4px 0 8px;font-size:12px;opacity:.6">v27 — lobby corrigido: os aparelhos voltam a se enxergar (assinatura MQTT consertada, vários brokers ao mesmo tempo, presença leve no canal 443 sem estourar o limite da rede) e botão “Testar conexão do lobby” na aba Online</p>
         <p class="auth-sub" id="authSub">Nenhum jogador cadastrado ainda — esta é a versão limpa, para começar do zero. Crie seu usuário com senha, país e cor do avatar: você nasce com <b>0 pontos</b>, só o <b>taco inicial</b> e o <b>rank inicial</b>, sem nenhum título.</p>
         <div class="profile-list" id="profileList" style="display:none"></div>
         <form class="login-pass" id="loginPassForm" aria-label="Senha do jogador">
@@ -1145,7 +1145,7 @@
           <p class="form-error" id="regError" role="alert"></p>
           <button class="btn-big" type="submit">Criar conta e entrar</button>
         </form>
-        <p class="local-note">Conta local: usuário, senha e progresso ficam salvos <b>neste aparelho</b> (navegador), sem servidor — não é uma conta online e a senha não sincroniza entre aparelhos. Guarde bem a senha: sem servidor, não há recuperação por e-mail. Cada jogador tem seu próprio progresso. <span style="opacity:.55">v26 — mesa privada pelo lobby + ponte entre canais e leitura reserva (porta 443); online entre redes diferentes, com relay automático (2 aparelhos)</span></p>
+        <p class="local-note">Conta local: usuário, senha e progresso ficam salvos <b>neste aparelho</b> (navegador), sem servidor — não é uma conta online e a senha não sincroniza entre aparelhos. Guarde bem a senha: sem servidor, não há recuperação por e-mail. Cada jogador tem seu próprio progresso. <span style="opacity:.55">v27 — lobby que se enxerga: assinatura MQTT corrigida + vários brokers ao mesmo tempo + canal 443 em ritmo leve (sem estourar o limite por rede) + botão Testar conexão do lobby; online entre redes diferentes, com relay automático (2 aparelhos)</span></p>
         <footer class="assinatura"><span class="diamante" aria-hidden="true"></span><span>By Profº Samuel Vieira de Assunção</span><span class="diamante" aria-hidden="true"></span></footer>
       </div>
     </div>
@@ -1243,6 +1243,8 @@
           <h3><span class="menu-ico" style="background:#12805c"><span>2</span></span>Partidas Online (2 aparelhos)</h3>
           <p>Você cria uma <b>mesa pública</b> e ela <b>aparece automaticamente</b> para todo mundo que estiver com o jogo aberto nesta aba — <b>em qualquer lugar</b>: mesma Wi-Fi, redes diferentes, um no Wi-Fi e outro no <b>4G/5G</b>. Quem quiser jogar toca em <b>Sentar</b> e os aparelhos conectam sozinhos. Para jogar só com um amigo, crie uma <b>mesa privada</b>: ela não aparece na lista e ele entra com um <b>código curto de 5 letras</b>. É só mandar o link do jogo para quem você quer desafiar.</p>
           <div id="sigStatus" aria-live="polite"></div>
+          <div class="net-actions" style="margin-top:10px"><button class="btn" id="btnSigTest" type="button">Testar conexão do lobby</button></div>
+          <div id="sigTestResult" aria-live="polite"></div>
           <div class="net-steps">
             <div class="net-step"><b><i>1</i>Crie ou sente</b><p>Crie uma mesa pública (ou privada, com código curto) — ou sente numa <b>mesa aberta</b> da lista abaixo.</p></div>
             <div class="net-step"><b><i>2</i>Conecta sozinho</b><p>Os aparelhos se apresentam pelo lobby e a partida roda <b>direto entre eles</b> (WebRTC). Se a operadora de um dos lados bloquear a conexão direta — comum no 4G/5G — o jogo <b>tenta de novo sozinho via servidor relay</b>, sem você fazer nada.</p></div>
@@ -8181,9 +8183,38 @@ function netRenderTray(){
      código curto de 5 letras.
    - Se o serviço estiver fora do ar, a tela avisa e a conexão
      manual por código longo continua como reserva.
-   Presença: anúncio (heartbeat) a cada 5s com nome, bandeira,
-   classe e a mesa pública (se houver); quem some por 20s sai
-   da lista. Nada de senha/progresso é anunciado.
+   Presença: anúncio (heartbeat) a cada 5s pelo MQTT com nome,
+   bandeira, classe e a mesa pública (se houver). Nada de
+   senha/progresso é anunciado.
+   v27 — CAUSA RAIZ do "ninguém se enxerga" (Samuel x esposa na
+   mesma rede, v26): havia DUAS funções chamadas
+   sigMqttSubscribe — o codec do pacote e o ajudante que envia
+   a assinatura. A segunda anulava a primeira (hoisting) e o
+   ajudante chamava a si mesmo até estourar a pilha dentro de
+   um try/catch silencioso: a assinatura dos tópicos NUNCA era
+   enviada, então pelo MQTT ninguém recebia nada — só o canal
+   443 carregava a presença, e ele tem limite por IP (a rede
+   inteira divide a cota): publicar presença a cada 15s +
+   polling a cada 6-20s + ponte republicando estourava o
+   limite (429) e o lobby silenciava. Correções v27:
+   - codec renomeado (sigMqttSubscribePacket), sem duplicata;
+   - MQTT em POOL: 3 brokers simultâneos da mesma lista, na
+     mesma ordem nos dois aparelhos (quem falha gira para o
+     próximo livre) — nunca mais cada aparelho isolado num
+     broker diferente; clientId único por aparelho+broker+
+     conexão; publica/assina em todos, deduplicação por _mid;
+   - canal 443 em ritmo leve: presença no máximo a cada 240s
+     (forçada: 25s ou quando a mesa muda), ponte de presença
+     rara, polling espaçado — a cota por IP volta a caber
+     para dois aparelhos na mesma rede;
+   - 429/5xx do canal 443 gera espera crescente (backoff,
+     respeitando Retry-After) em vez de insistir e piorar;
+   - presença com validade folgada por canal (MQTT 60s,
+     canal 443 600s contados da hora em que foi publicada,
+     sem relógio do outro aparelho mandar na expiração);
+   - botão "Testar conexão do lobby": publica uma mensagem
+     de teste e mostra, por canal, se publicou e se leu a
+     própria mensagem de volta, e quantos jogadores vê.
    ============================================================ */
 /*SIG-CORE-BEGIN*/
 /* Núcleo puro (sem DOM): codec MQTT mínimo + loja de presença.
@@ -8227,7 +8258,7 @@ function sigMqttConnect(clientId, keepAliveSec){
   ]);
   return sigMqttPacket(0x10, body);
 }
-function sigMqttSubscribe(packetId, topics){
+function sigMqttSubscribePacket(packetId, topics){
   var parts=[new Uint8Array([(packetId>>8)&255, packetId&255])];
   topics.forEach(function(t){ parts.push(sigMqttStr(t)); parts.push(new Uint8Array([0])); });
   return sigMqttPacket(0x82, sigMqttConcat(parts));
@@ -8285,7 +8316,7 @@ function sigPresenceStore(myId){
       bestOf:bestOf, bet:Math.max(0,Math.min(1000000,Math.floor(+t.bet||0)))};
   }
   return {
-    ingest:function(msg, now){
+    ingest:function(msg, now, ttlMs){
       if (!msg || typeof msg!=="object") return false;
       if (!/^[a-z0-9]{6,24}$/.test(msg.id||"") || msg.id===myId) return false;
       if (msg.k==="bye"){
@@ -8298,6 +8329,7 @@ function sigPresenceStore(myId){
       var isNew=!players[msg.id];
       if (isNew && Object.keys(players).length>=300) return false;
       var prev=players[msg.id];
+      if (prev && now<prev.lastSeen) return false; /* replay velho não regride a presença */
       players[msg.id]={
         id:msg.id, name:name,
         cc:/^[A-Z]{2}$/.test(msg.cc||"")?msg.cc:"BR",
@@ -8307,6 +8339,7 @@ function sigPresenceStore(myId){
         busy:!!msg.busy,
         table:cleanTable(msg.table),
         lastSeen:now,
+        ttlMs:Math.max(30000,Math.min(600000,ttlMs||90000)),
         since:prev?prev.since:now,
         tableSince:(prev&&prev.table&&msg.table&&prev.table.tid===(msg.table.tid||""))?prev.tableSince:now
       };
@@ -8315,7 +8348,8 @@ function sigPresenceStore(myId){
     prune:function(now, maxAgeMs){
       var changed=false;
       Object.keys(players).forEach(function(id){
-        if (now-players[id].lastSeen>maxAgeMs){ delete players[id]; changed=true; }
+        var limit=players[id].ttlMs||maxAgeMs;
+        if (now-players[id].lastSeen>limit){ delete players[id]; changed=true; }
       });
       return changed;
     },
@@ -8360,6 +8394,19 @@ function sigPrivHash(code){
   h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
   return (h2>>>0).toString(36)+(h1>>>0).toString(36);
 }
+/* ID de presença único por aparelho/sessão (v27): 16 caracteres
+   de crypto.getRandomValues — nunca derivado de nome, conta ou
+   rede, então dois aparelhos novos nunca colidem nem um esconde
+   o outro pelo filtro de "eu mesmo". */
+function sigNewId(){
+  var alphabet="abcdefghijklmnopqrstuvwxyz0123456789", out="", i;
+  var bytes=new Uint8Array(16);
+  var c=(typeof globalThis!=="undefined" && globalThis.crypto) ? globalThis.crypto : null;
+  if (c && c.getRandomValues) c.getRandomValues(bytes);
+  else for (i=0;i<16;i++) bytes[i]=Math.floor(Math.random()*256);
+  for (i=0;i<16;i++) out+=alphabet[bytes[i]%36];
+  return out;
+}
 /*SIG-CORE-END*/
 
 var SIG_BROKERS=[
@@ -8401,12 +8448,6 @@ function sigTopicFromNtfy(name){
   if (m) return sigPrivTopic(m[1]);
   return null;
 }
-function sigNewId(){
-  var a=new Uint32Array(3);
-  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
-  else for (var i=0;i<3;i++) a[i]=(Math.random()*4294967296)>>>0;
-  return (a[0].toString(36)+a[1].toString(36)+a[2].toString(36)).replace(/[^a-z0-9]/g,"").slice(0,14);
-}
 function sigNewCode(){
   var out="", a=new Uint32Array(5);
   if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
@@ -8419,7 +8460,7 @@ var sig={
   myId:sigNewId(),
   state:"off",            /* off | connecting | online | failed (derivado dos transportes) */
   started:false, offlineSince:0,
-  ws:null, brokerIdx:0, packetId:1, mqttOnline:false,
+  brokers:[], packetId:1, mqttOnline:false, /* pool MQTT (v27): slots {brokerIdx,ws,online,attempts,timer,lastRecv,lastSent} */
   ntfyWs:null, ntfyOnline:false, ntfyAttempts:0, ntfyResubscribe:false,
   ntfyPollTimer:null, ntfyPollBusy:false, ntfyPollOkAt:0, ntfyPollCursor:0,
   wantTopics:{}, ntfyTopics:{},
@@ -8428,9 +8469,12 @@ var sig={
   joinPending:null,       /* {tid, hostId, hostName, room, priv, code, state:waiting|connecting, timer} */
   privSearch:null,        /* {code, state:searching|found|busy|notfound, hostId, host, room, timer, helloTimer} */
   visPrivate:false,
-  heartbeatTimer:null, pruneTimer:null, reconnectTimer:null, ntfyReconnectTimer:null,
-  attempts:0, everOnline:false,
+  heartbeatTimer:null, pruneTimer:null, ntfyReconnectTimer:null,
+  everOnline:false,
   mqttLastRecv:0, mqttLastSent:0, ntfyLastRecv:0, ntfyPubFailAt:0,
+  ntfyBackoffUntil:0, ntfyBackoffStep:0, lastNtfyStatus:0,
+  lastNtfyHiAt:0, lastNtfyHiTid:"__none", privRespondNtfyAt:{},
+  test:null, testHtml:"",
   lastNtfyPeerAt:0, lastNtfyPub:{}, seenMids:{}, chunkBuf:{}, msgSeq:0,
   bridgeLast:{}, bridgeTable:{}, lastViaNtfy:{}, lastViaMqtt:{},
   renderSig:"", renderTimer:null, joinStatus:"", joinStatusKind:"",
@@ -8442,7 +8486,7 @@ sig.wantTopics[sigInboxTopic(sig.myId)]=true;
 
 /* leitura reserva do canal 443 viva? (polling HTTPS recente) */
 function sigNtfyPollAlive(){
-  return !!(sig.ntfyPollOkAt && Date.now()-sig.ntfyPollOkAt<25000);
+  return !!(sig.ntfyPollOkAt && Date.now()-sig.ntfyPollOkAt<75000);
 }
 /* estado derivado: online se QUALQUER transporte estiver de pé
    (MQTT, WebSocket do canal 443 ou a leitura reserva dele);
@@ -8471,31 +8515,30 @@ function sigEnsureStarted(){
   }
   sig.started=true;
   sig.offlineSince=Date.now();
-  sig.attempts=0; sig.brokerIdx=0; sig.ntfyAttempts=0;
+  sig.ntfyAttempts=0;
   sigStartTimers();
-  sigConnectMqtt();
+  sigConnectMqttPool();
   sigConnectNtfy();
-  sigScheduleNtfyPoll(0);
+  sigNtfyPollLookback(300); /* presença guardada no canal 443 aparece já */
   sigUpdateState();
   sigRender();
 }
 function sigRestartTransports(){
-  if (sig.reconnectTimer){ clearTimeout(sig.reconnectTimer); sig.reconnectTimer=null; }
   if (sig.ntfyReconnectTimer){ clearTimeout(sig.ntfyReconnectTimer); sig.ntfyReconnectTimer=null; }
   if (sig.ntfyPollTimer){ clearTimeout(sig.ntfyPollTimer); sig.ntfyPollTimer=null; }
   sig.ntfyPollOkAt=0;
-  var oldWs=sig.ws, oldNtfy=sig.ntfyWs;
-  sig.ws=null; sig.ntfyWs=null;
-  sig.mqttOnline=false; sig.ntfyOnline=false;
-  if (oldWs){ try{ oldWs.close(); }catch(e){} }
+  sigStopMqttPool();
+  var oldNtfy=sig.ntfyWs;
+  sig.ntfyWs=null;
+  sig.ntfyOnline=false;
   if (oldNtfy){ try{ oldNtfy.close(); }catch(e){} }
   sig.started=true;
   sig.offlineSince=Date.now();
-  sig.attempts=0; sig.brokerIdx=0; sig.ntfyAttempts=0;
+  sig.ntfyAttempts=0;
   sigStartTimers();
-  sigConnectMqtt();
+  sigConnectMqttPool();
   sigConnectNtfy();
-  sigScheduleNtfyPoll(0);
+  sigNtfyPollLookback(300);
   sigUpdateState();
   sigRender();
 }
@@ -8508,89 +8551,156 @@ function sigStop(){
   sig.started=false;
   sig.state="off";
   sigStopTimers();
-  if (sig.reconnectTimer){ clearTimeout(sig.reconnectTimer); sig.reconnectTimer=null; }
   if (sig.ntfyReconnectTimer){ clearTimeout(sig.ntfyReconnectTimer); sig.ntfyReconnectTimer=null; }
   if (sig.ntfyPollTimer){ clearTimeout(sig.ntfyPollTimer); sig.ntfyPollTimer=null; }
   sig.ntfyPollOkAt=0;
-  var oldWs=sig.ws, oldNtfy=sig.ntfyWs;
-  sig.ws=null; sig.ntfyWs=null;
-  sig.mqttOnline=false; sig.ntfyOnline=false;
-  if (oldWs){ try{ oldWs.close(); }catch(e){} }
+  sigStopMqttPool();
+  var oldNtfy=sig.ntfyWs;
+  sig.ntfyWs=null;
+  sig.ntfyOnline=false;
   if (oldNtfy){ try{ oldNtfy.close(); }catch(e){} }
   sig.myTable=null; sig.joinPending=null; sig.privSearch=null;
   sig.presence.clear();
 }
 
-/* --- transporte 1: broker MQTT público via WebSocket --- */
-function sigConnectMqtt(){
-  if (!sig.started || sig.mqttOnline) return;
-  if (sig.ws && (sig.ws.readyState===0 || sig.ws.readyState===1)) return;
+/* --- transporte 1: pool de brokers MQTT públicos (v27) ---
+   Três brokers ao mesmo tempo, da mesma lista e na mesma ordem
+   em todos os aparelhos: se um broker é bloqueado num aparelho,
+   o slot gira para o próximo livre da lista — os dois lados
+   sempre compartilham pelo menos um broker alcançável, em vez
+   de cada um ficar isolado num servidor diferente (era um dos
+   defeitos: a rotação antiga dessincronizava os aparelhos).
+   Publica e assina em todos; a deduplicação por _mid faz cada
+   mensagem valer uma vez. clientId único por aparelho + broker
+   + conexão: nenhum aparelho derruba o outro no broker. */
+var SIG_MQTT_POOL=3;
+function sigBrokerName(url){
+  return String(url||"").replace(/^wss:\/\//,"").split(/[:\/]/)[0];
+}
+function sigMqttAnyOnline(){
+  return sig.brokers.some(function(b){ return b.online; });
+}
+function sigSyncMqttOnline(){ sig.mqttOnline=sigMqttAnyOnline(); }
+function sigMqttPublishAll(topic, payload){
+  var sent=0;
+  sig.brokers.forEach(function(b){
+    if (b.online && b.ws && b.ws.readyState===1){
+      try {
+        b.ws.send(sigMqttPublish(topic, payload));
+        b.lastSent=Date.now(); sig.mqttLastSent=b.lastSent; sent++;
+      } catch(e){}
+    }
+  });
+  return sent;
+}
+function sigMqttSubscribeAll(topics){
+  if (!topics.length) return;
+  sig.brokers.forEach(function(b){
+    if (b.online && b.ws && b.ws.readyState===1){
+      try {
+        b.ws.send(sigMqttSubscribePacket(sig.packetId=(sig.packetId%60000)+1, topics));
+        b.lastSent=Date.now(); sig.mqttLastSent=b.lastSent;
+      } catch(e){}
+    }
+  });
+}
+function sigConnectMqttPool(){
+  if (!sig.started || typeof WebSocket==="undefined") return;
+  /* completa o pool com os primeiros brokers livres da lista */
+  while (sig.brokers.length<SIG_MQTT_POOL){
+    var used={};
+    sig.brokers.forEach(function(b){ used[b.brokerIdx]=true; });
+    var idx=-1;
+    for (var i=0;i<SIG_BROKERS.length;i++) if (!used[i]){ idx=i; break; }
+    if (idx===-1) break;
+    sig.brokers.push({brokerIdx:idx, ws:null, online:false, attempts:0,
+                      timer:null, lastRecv:0, lastSent:0});
+  }
+  sig.brokers.forEach(function(slot){
+    if (!slot.online && !slot.ws && !slot.timer) sigConnectMqttSlot(slot);
+  });
+}
+function sigConnectMqttSlot(slot){
+  if (!sig.started || slot.online || slot.ws) return;
   if (typeof WebSocket==="undefined") return;
-  if (sig.reconnectTimer){ clearTimeout(sig.reconnectTimer); sig.reconnectTimer=null; }
-  var url=SIG_BROKERS[sig.brokerIdx%SIG_BROKERS.length];
+  if (slot.timer){ clearTimeout(slot.timer); slot.timer=null; }
+  var url=SIG_BROKERS[slot.brokerIdx%SIG_BROKERS.length];
   var ws;
-  try { ws=new WebSocket(url,"mqtt"); } catch(e){ sigScheduleMqttReconnect(); return; }
-  sig.ws=ws;
+  try { ws=new WebSocket(url,"mqtt"); }
+  catch(e){ sigScheduleMqttSlotRetry(slot); return; }
+  slot.ws=ws;
   ws.binaryType="arraybuffer";
   var settled=false;
   var connectTimeout=setTimeout(function(){
     if (!settled){ try{ ws.close(); }catch(e){} }
-  }, 6000);
+  }, 7000);
   var parse=sigMqttParser(function(pkt){
-    sig.mqttLastRecv=Date.now();
+    slot.lastRecv=Date.now(); sig.mqttLastRecv=slot.lastRecv;
     if (pkt.type===2){
       if (pkt.rc!==0){ try{ ws.close(); }catch(e){} return; }
       settled=true; clearTimeout(connectTimeout);
-      sig.mqttOnline=true; sig.attempts=0;
-      sigMqttSubscribe(Object.keys(sig.wantTopics));
+      slot.online=true; slot.attempts=0;
+      sigSyncMqttOnline();
+      sigMqttSubscribeAll(Object.keys(sig.wantTopics));
       sigUpdateState();
       sigAnnounceNow(true);
       sigRender();
     } else if (pkt.type===3){
-      sigOnBrokerMessage(pkt.topic, pkt.payload, "mqtt");
+      sigOnBrokerMessage(pkt.topic, pkt.payload, "mqtt", null, url);
     }
   });
   ws.addEventListener("open", function(){
-    try { ws.send(sigMqttConnect("sinuca-"+sig.myId, 45)); sig.mqttLastSent=Date.now(); } catch(e){}
+    var clientId="sinuca-"+sig.myId+"-"+slot.brokerIdx+"-"+sigNewId().slice(0,6);
+    try { ws.send(sigMqttConnect(clientId, 45)); slot.lastSent=Date.now(); } catch(e){}
   });
   ws.addEventListener("message", function(ev){
-    if (sig.ws!==ws) return;
+    if (slot.ws!==ws) return;
     if (ev.data instanceof ArrayBuffer) parse(new Uint8Array(ev.data));
     else if (ev.data && ev.data.arrayBuffer) ev.data.arrayBuffer().then(function(b){ parse(new Uint8Array(b)); });
   });
   function dropped(){
     clearTimeout(connectTimeout);
-    if (sig.ws!==ws) return;
-    sig.ws=null;
-    sig.mqttOnline=false;
+    if (slot.ws!==ws) return;
+    slot.ws=null;
+    slot.online=false;
+    sigSyncMqttOnline();
     if (!sig.started) return;
-    if (!sig.ntfyOnline && !sigNtfyPollAlive()) sig.presence.clear();
-    sigScheduleMqttReconnect();
+    if (!sig.mqttOnline && !sig.ntfyOnline && !sigNtfyPollAlive()) sig.presence.clear();
+    sigScheduleMqttSlotRetry(slot);
     sigUpdateState();
     sigRender();
   }
   ws.addEventListener("close", dropped);
   ws.addEventListener("error", function(){ try{ ws.close(); }catch(e){} });
 }
-function sigScheduleMqttReconnect(){
-  sig.attempts++;
-  sig.brokerIdx++;
-  if (sig.reconnectTimer) clearTimeout(sig.reconnectTimer);
-  /* roda rápido pelos brokers; depois de uma volta completa,
-     espaça um pouco — mas nunca desiste enquanto a aba estiver
-     aberta (v25: volta completa a cada ~8s, não 20s) */
-  var delay=(sig.attempts%SIG_BROKERS.length===0) ? 8000 : 1200;
-  sig.reconnectTimer=setTimeout(function(){
-    sig.reconnectTimer=null;
-    if (sig.started && !sig.mqttOnline) sigConnectMqtt();
+function sigScheduleMqttSlotRetry(slot){
+  if (!sig.started) return;
+  slot.attempts++;
+  /* gira para o próximo broker que nenhum outro slot esteja usando */
+  var used={};
+  sig.brokers.forEach(function(b){ if (b!==slot) used[b.brokerIdx]=true; });
+  for (var step=1;step<=SIG_BROKERS.length;step++){
+    var cand=(slot.brokerIdx+step)%SIG_BROKERS.length;
+    if (!used[cand]){ slot.brokerIdx=cand; break; }
+  }
+  /* com outro broker de pé, gira devagar; sem nenhum, gira rápido */
+  var delay=sigMqttAnyOnline()
+    ? Math.min(10000*slot.attempts, 30000)
+    : Math.min(1200*Math.pow(2,Math.min(slot.attempts-1,3)), 10000);
+  if (slot.timer) clearTimeout(slot.timer);
+  slot.timer=setTimeout(function(){
+    slot.timer=null;
+    if (sig.started && !slot.online && !slot.ws) sigConnectMqttSlot(slot);
   }, delay);
 }
-function sigMqttSubscribe(topics){
-  if (!sig.mqttOnline || !sig.ws || sig.ws.readyState!==1 || !topics.length) return;
-  try {
-    sig.ws.send(sigMqttSubscribe(sig.packetId=(sig.packetId%60000)+1, topics));
-    sig.mqttLastSent=Date.now();
-  } catch(e){}
+function sigStopMqttPool(){
+  sig.brokers.forEach(function(slot){
+    if (slot.timer){ clearTimeout(slot.timer); slot.timer=null; }
+    var ws=slot.ws; slot.ws=null; slot.online=false;
+    if (ws){ try{ ws.close(); }catch(e){} }
+  });
+  sig.brokers=[];
+  sig.mqttOnline=false;
 }
 
 /* --- transporte 2: ntfy.sh na porta 443 (assina wss, publica POST) --- */
@@ -8655,22 +8765,44 @@ function sigScheduleNtfyReconnect(){
     if (sig.started && !sig.ntfyOnline) sigConnectNtfy();
   }, delay);
 }
+/* Espera crescente quando o canal 443 limita (429) ou falha
+   (5xx): insistir no mesmo ritmo só mantém a cota da rede
+   estourada. Respeita o Retry-After quando ele vem. */
+function sigNtfyNoteLimit(status, retryAfterSec){
+  sig.lastNtfyStatus=status||0;
+  sig.ntfyPubFailAt=Date.now();
+  sig.ntfyBackoffStep=Math.min(sig.ntfyBackoffStep+1, 5);
+  var wait=(retryAfterSec && retryAfterSec>0)
+    ? Math.min(retryAfterSec*1000, 600000)
+    : Math.min(30000*Math.pow(2,sig.ntfyBackoffStep-1), 300000);
+  sig.ntfyBackoffUntil=Math.max(sig.ntfyBackoffUntil, Date.now()+wait);
+}
 function sigNtfyPost(topic, body, keepalive){
-  if (typeof fetch==="undefined") return;
+  if (typeof fetch==="undefined") return Promise.resolve(0);
   var url=SIG_NTFY_BASE+sigNtfyTopic(topic);
   var opts={method:"POST", body:body};
   if (keepalive) opts.keepalive=true;
   try {
-    fetch(url, opts).then(function(r){
-      if (r && (r.status===429 || r.status>=500)) sig.ntfyPubFailAt=Date.now();
+    return fetch(url, opts).then(function(r){
+      sig.lastNtfyStatus=r?r.status:0;
+      if (r && (r.status===429 || r.status>=500)){
+        var ra=0;
+        try { ra=parseInt(r.headers.get("Retry-After"),10)||0; } catch(e){}
+        sigNtfyNoteLimit(r.status, ra);
+      } else if (r && r.ok){
+        sig.ntfyBackoffStep=0;
+      }
+      return sig.lastNtfyStatus;
     }).catch(function(){
+      sig.lastNtfyStatus=0;
       /* sem CORS legível o POST simples ainda chega; repete em
          no-cors por garantia (duplicata cai na deduplicação) */
       var o2={method:"POST", body:body, mode:"no-cors"};
       if (keepalive) o2.keepalive=true;
       try { fetch(url, o2).catch(function(){}); } catch(e){}
+      return 0;
     });
-  } catch(e){}
+  } catch(e){ return Promise.resolve(0); }
 }
 function sigNtfyPublish(topic, payload, mid, keepalive){
   /* ntfy aceita ~4KB por mensagem: oferta/resposta com SDP pode
@@ -8699,10 +8831,17 @@ function sigNtfyPublish(topic, payload, mid, keepalive){
    tempo demais — a resposta do host ficava guardada no ntfy
    e a procura desistia antes da próxima leitura (v26). */
 function sigNtfyPollInterval(){
-  if (sig.privSearch && sig.privSearch.state==="searching") return 3500;
-  if (sig.myTable && sig.myTable.priv && sig.myTable.state==="open") return 3500;
-  if (sig.joinPending && sig.joinPending.state==="waiting") return 4000;
-  return sig.ntfyOnline ? 20000 : 6000;
+  /* ritmo leve (v27): a leitura também conta na cota por IP do
+     canal 443, que dois aparelhos na mesma rede dividem. Com o
+     MQTT de pé ela é só reserva; acelera só em procura/espera. */
+  var base;
+  if (sig.privSearch && sig.privSearch.state==="searching") base=8000;
+  else if (sig.myTable && sig.myTable.priv && sig.myTable.state==="open") base=12000;
+  else if (sig.joinPending && sig.joinPending.state==="waiting") base=8000;
+  else base=sig.ntfyOnline ? 45000 : 20000;
+  var backoffLeft=sig.ntfyBackoffUntil-Date.now();
+  if (backoffLeft>0) base=Math.max(base, Math.min(backoffLeft, 120000));
+  return base;
 }
 function sigScheduleNtfyPoll(delay){
   if (!sig.started) return;
@@ -8726,7 +8865,14 @@ function sigNtfyPoll(){
   var url=SIG_NTFY_BASE+topics.join(",")+"/json?poll=1&since="+since;
   try {
     fetch(url).then(function(r){
-      if (!r || !r.ok) throw new Error("poll "+(r?r.status:"?"));
+      if (!r || !r.ok){
+        if (r && (r.status===429 || r.status>=500)){
+          var ra=0;
+          try { ra=parseInt(r.headers.get("Retry-After"),10)||0; } catch(e){}
+          sigNtfyNoteLimit(r.status, ra);
+        }
+        throw new Error("poll "+(r?r.status:"?"));
+      }
       return r.text();
     }).then(function(text){
       sig.ntfyPollBusy=false;
@@ -8798,7 +8944,7 @@ function sigSubscribe(topics){
     if (!sig.wantTopics[t]){ sig.wantTopics[t]=true; fresh.push(t); }
   });
   if (!fresh.length) return;
-  sigMqttSubscribe(fresh);
+  sigMqttSubscribeAll(fresh);
   var ntfyFresh=false;
   fresh.forEach(function(t){
     var nt=sigNtfyTopic(t);
@@ -8811,13 +8957,13 @@ function sigSubscribe(topics){
   if (ntfyFresh) sigScheduleNtfyPoll(300); /* leitura reserva já inclui o tópico novo */
 }
 
-/* publica nos DOIS transportes (v25); opts: {forceNtfy,
-   ntfyMinInterval, keepalive}. Retorna true se saiu por algum.
-   Presença (hi) vai sempre também pelo canal 443 — no máximo
-   a cada 15s para respeitar o limite do ntfy — porque quem
-   está só no 443 precisa me ver mesmo se eu estiver no MQTT
-   (na v24 isso só acontecia se eu já tivesse visto alguém pelo
-   443, e os dois lados ficaram isolados). */
+/* publica no pool MQTT e no canal 443 (v27); opts:
+   {forceNtfy, ntfyMinInterval, keepalive}. Retorna true se
+   saiu por algum. Presença (hi) vai também pelo canal 443,
+   mas em ritmo leve (240s; forçada 25s ou mesa mudou): a cota
+   do canal é por IP, dois aparelhos na mesma rede dividem, e
+   o ritmo antigo (15s + polling + ponte) estourava o limite
+   e silenciava o lobby inteiro. */
 function sigPublish(topic, obj, opts){
   opts=opts||{};
   if (!sig.started) return false;
@@ -8829,22 +8975,29 @@ function sigPublish(topic, obj, opts){
   try { payload=JSON.stringify(copy); } catch(e){ return false; }
   if (payload.length>60000) return false;
   sig.seenMids[mid]=Date.now(); /* eco/ponte da minha própria mensagem não me afeta */
-  var sent=false;
-  if (sig.mqttOnline && sig.ws && sig.ws.readyState===1){
-    try {
-      sig.ws.send(sigMqttPublish(topic, payload));
-      sig.mqttLastSent=Date.now();
-      sent=true;
-    } catch(e){}
-  }
+  var sent=sigMqttPublishAll(topic, payload)>0;
   if (typeof fetch!=="undefined"){
-    var minInt=opts.ntfyMinInterval ||
-      ((topic===SIG_LOBBY_TOPIC && obj.k==="hi") ? 15000 : 0);
-    var pubKey=topic+"|"+obj.k;
     var now=Date.now();
-    if (opts.forceNtfy || obj.k==="bye" || !minInt ||
-        now-(sig.lastNtfyPub[pubKey]||0)>=minInt){
-      sig.lastNtfyPub[pubKey]=now;
+    var presenceLike=(obj.k==="hi" || obj.k==="priv-announce" || obj.k==="priv-hello");
+    var ntfyDue;
+    if (topic===SIG_LOBBY_TOPIC && obj.k==="hi"){
+      /* presença no canal 443: no máximo a cada 240s (a cota é
+         por IP e a rede divide); forçada só a cada 25s, ou na
+         hora se a mesa abriu/fechou. Quem lê guarda por 600s. */
+      var tid=(obj.table && obj.table.tid) ? String(obj.table.tid) : "";
+      ntfyDue=(tid!==sig.lastNtfyHiTid) ||
+              (now-sig.lastNtfyHiAt>=(opts.forceNtfy?25000:240000));
+      if (ntfyDue){ sig.lastNtfyHiAt=now; sig.lastNtfyHiTid=tid; }
+    } else {
+      var minInt=opts.ntfyMinInterval||0;
+      var pubKey=topic+"|"+obj.k;
+      ntfyDue=!!opts.forceNtfy || obj.k==="bye" || !minInt ||
+              now-(sig.lastNtfyPub[pubKey]||0)>=minInt;
+      if (ntfyDue) sig.lastNtfyPub[pubKey]=now;
+    }
+    /* durante a espera por limite (429), presença não insiste;
+       mensagem de mesa (rara) ainda tenta uma vez */
+    if (ntfyDue && !(presenceLike && now<sig.ntfyBackoffUntil)){
       sigNtfyPublish(topic, payload, mid, !!opts.keepalive);
       sent=true;
     }
@@ -8860,14 +9013,17 @@ function sigPublish(topic, obj, opts){
    leitura reserva fecham o caminho). Anti-loop: cópia leva
    _br=1 e nunca é repontada; deduplicação por _mid nos
    receptores. Presença só é pontada se o remetente não foi
-   visto recentemente no canal de destino (ele já publica lá)
-   e no máximo a cada 12s por remetente. */
+   visto recentemente no canal de destino (ele já publica lá).
+   v27: ponte PARA o canal 443 é rara (presença a cada 240s por
+   remetente, e nunca durante a espera por limite 429) — ela
+   gastava a cota por IP da rede inteira; ponte para o MQTT
+   continua rápida (12s), broker não tem essa cota. */
 function sigBridgeMessage(topic, msg, via, senderId){
   if (!msg._mid) return;
   /* destino de pé? (se não, não marca o limite — tenta na próxima) */
   var canSend=(via==="mqtt")
     ? (typeof fetch!=="undefined")
-    : (sig.mqttOnline && sig.ws && sig.ws.readyState===1);
+    : sigMqttAnyOnline();
   if (!canSend) return;
   var now=Date.now();
   var presenceLike=(msg.k==="hi" || msg.k==="priv-announce" || msg.k==="priv-hello");
@@ -8878,12 +9034,15 @@ function sigBridgeMessage(topic, msg, via, senderId){
        limite de 12s abaixo. priv-hi/priv-busy nem entram aqui:
        são raros e sempre atravessam. */
     var seenDest=(via==="mqtt") ? sig.lastViaNtfy[senderId] : sig.lastViaMqtt[senderId];
-    if (msg.k!=="priv-hello" && seenDest && now-seenDest<20000) return;
+    var seenWindow=(via==="mqtt") ? 480000 : 20000;
+    if (msg.k!=="priv-hello" && seenDest && now-seenDest<seenWindow) return;
+    if (via==="mqtt" && now<sig.ntfyBackoffUntil) return;
     var key=topic+"|"+msg.k+"|"+senderId;
     /* mesa abriu/fechou: atravessa na hora, sem esperar o limite */
     var tid=(msg.k==="hi" && msg.table) ? String(msg.table.tid||"") : "";
     var tableChanged=(msg.k==="hi" && tid!==(sig.bridgeTable[senderId]||""));
-    if (!tableChanged && now-(sig.bridgeLast[key]||0)<12000) return;
+    var minGap=(via==="mqtt") ? (msg.k==="priv-hello"?30000:240000) : 12000;
+    if (!tableChanged && now-(sig.bridgeLast[key]||0)<minGap) return;
     sig.bridgeLast[key]=now;
     if (msg.k==="hi") sig.bridgeTable[senderId]=tid;
   }
@@ -8895,10 +9054,7 @@ function sigBridgeMessage(topic, msg, via, senderId){
   if (via==="mqtt"){
     sigNtfyPublish(topic, payload, msg._mid, false);
   } else if (via==="ntfy"){
-    try {
-      sig.ws.send(sigMqttPublish(topic, payload));
-      sig.mqttLastSent=now;
-    } catch(e){}
+    sigMqttPublishAll(topic, payload);
   }
 }
 
@@ -8910,33 +9066,35 @@ function sigStartTimers(){
     if (sig.state==="online"){
       sigAnnounceNow(false);
       if (sig.myTable && sig.myTable.priv && sig.myTable.state==="open"){
-        sigPublish(SIG_LOBBY_TOPIC, sigPrivAnnounceMsg(), {ntfyMinInterval:12000});
-        sigPublish(sigPrivTopic(sig.myTable.code), sigPrivHiMsg(), {ntfyMinInterval:12000});
+        sigPublish(SIG_LOBBY_TOPIC, sigPrivAnnounceMsg(), {ntfyMinInterval:90000});
+        sigPublish(sigPrivTopic(sig.myTable.code), sigPrivHiMsg(), {ntfyMinInterval:180000});
       }
     }
-    if (sig.mqttOnline && sig.ws){
-      if (Date.now()-sig.mqttLastRecv>70000){ try{ sig.ws.close(); }catch(e){} }
-      else if (Date.now()-sig.mqttLastSent>25000){
-        try { sig.ws.send(sigMqttPing()); sig.mqttLastSent=Date.now(); } catch(e){}
+    sig.brokers.forEach(function(slot){
+      if (slot.online && slot.ws){
+        if (slot.lastRecv && Date.now()-slot.lastRecv>90000){ try{ slot.ws.close(); }catch(e){} }
+        else if (Date.now()-slot.lastSent>25000){
+          try { slot.ws.send(sigMqttPing()); slot.lastSent=Date.now(); } catch(e){}
+        }
       }
-    }
+    });
     if (sig.ntfyOnline && sig.ntfyWs && Date.now()-sig.ntfyLastRecv>100000){
       try{ sig.ntfyWs.close(); }catch(e){}
     }
     /* nenhum canal pode ficar morto sem tentativa em andamento */
-    if (!sig.mqttOnline && !sig.ws && !sig.reconnectTimer) sigConnectMqtt();
+    sigConnectMqttPool(); /* completa o pool se algum slot caiu */
     if (!sig.ntfyOnline && !sig.ntfyWs && !sig.ntfyReconnectTimer) sigConnectNtfy();
     if (!sig.ntfyPollTimer && !sig.ntfyPollBusy) sigScheduleNtfyPoll(0);
     sigRenderSoon(); /* mantém o diagnóstico de canais atualizado */
   }, 5000);
   sig.pruneTimer=setInterval(function(){
-    if (sig.presence.prune(Date.now(), 35000)) sigRenderSoon();
+    if (sig.presence.prune(Date.now(), 90000)) sigRenderSoon();
     var now=Date.now(), k;
-    for (k in sig.seenMids) if (now-sig.seenMids[k]>180000) delete sig.seenMids[k];
+    for (k in sig.seenMids) if (now-sig.seenMids[k]>600000) delete sig.seenMids[k];
     for (k in sig.chunkBuf) if (now-sig.chunkBuf[k].at>30000) delete sig.chunkBuf[k];
-    for (k in sig.bridgeLast) if (now-sig.bridgeLast[k]>120000) delete sig.bridgeLast[k];
-    for (k in sig.lastViaNtfy) if (now-sig.lastViaNtfy[k]>120000) delete sig.lastViaNtfy[k];
-    for (k in sig.lastViaMqtt) if (now-sig.lastViaMqtt[k]>120000) delete sig.lastViaMqtt[k];
+    for (k in sig.bridgeLast) if (now-sig.bridgeLast[k]>600000) delete sig.bridgeLast[k];
+    for (k in sig.lastViaNtfy) if (now-sig.lastViaNtfy[k]>600000) delete sig.lastViaNtfy[k];
+    for (k in sig.lastViaMqtt) if (now-sig.lastViaMqtt[k]>600000) delete sig.lastViaMqtt[k];
   }, 2000);
 }
 function sigStopTimers(){
@@ -8980,8 +9138,12 @@ function sigPrivAnnounceMsg(){
 function sigPrivRespond(guestId){
   if (!sig.myTable || !/^[a-z0-9]{6,24}$/.test(guestId||"")) return;
   var msg=sigPrivHiMsg();
-  sigPublish(sigInboxTopic(guestId), msg, {forceNtfy:true});
-  sigPublish(sigPrivTopic(sig.myTable.code), msg, {forceNtfy:true});
+  /* MQTT sempre; canal 443 forçado no máximo a cada 20s por
+     convidado (hello repetido não pode gastar a cota da rede) */
+  var force=Date.now()-(sig.privRespondNtfyAt[guestId]||0)>=20000;
+  if (force) sig.privRespondNtfyAt[guestId]=Date.now();
+  sigPublish(sigInboxTopic(guestId), msg, {forceNtfy:force, ntfyMinInterval:20000});
+  sigPublish(sigPrivTopic(sig.myTable.code), msg, {forceNtfy:force, ntfyMinInterval:20000});
 }
 function sigPrivRespondBusy(guestId){
   if (!sig.myTable || !/^[a-z0-9]{6,24}$/.test(guestId||"")) return;
@@ -8991,7 +9153,7 @@ function sigPrivRespondBusy(guestId){
 }
 
 /* ---------- mensagens do lobby / caixa de entrada / mesa privada ---------- */
-function sigOnBrokerMessage(topic, payload, via, serverTime){
+function sigOnBrokerMessage(topic, payload, via, serverTime, sourceUrl){
   var msg=null;
   try { msg=JSON.parse(payload); } catch(e){ return; }
   if (!msg || typeof msg.k!=="string") return;
@@ -9012,17 +9174,35 @@ function sigOnBrokerMessage(topic, payload, via, serverTime){
     }
     return;
   }
+  /* eco da mensagem do botão de teste: registrado antes da
+     deduplicação (é a prova de que publiquei E recebi de volta
+     por este canal); teste de outro aparelho é ignorado */
+  if (msg.k==="ping-test"){
+    if (msg.from===sig.myId && sig.test && msg.testId===sig.test.id){
+      if (via==="mqtt") sig.test.mqttEcho[sigBrokerName(sourceUrl||"mqtt")]=true;
+      else if (via==="ntfy") sig.test.ntfyEcho=true;
+      sigRenderTest();
+    }
+    return;
+  }
   /* mesma mensagem pode chegar pelos dois transportes: vale uma vez */
   if (msg._mid){
     if (sig.seenMids[msg._mid]) return;
     sig.seenMids[msg._mid]=Date.now();
   }
-  /* o ntfy guarda mensagens por um tempo: ignora replay velho
-     (presença velha nem ressuscita jogador que já saiu) */
+  /* o canal 443 guarda mensagens por um tempo: presença vale
+     pela hora em que foi PUBLICADA (relógio do servidor), com
+     validade folgada (600s) — assim a presença leve de 240s
+     continua visível e relógio torto de um aparelho não apaga
+     o outro. Replay velho demais é ignorado. */
+  var seenAt=Date.now();
+  var presenceTtl=(via==="ntfy") ? 600000 : 60000;
   if (via==="ntfy" && serverTime){
     var ageSec=Date.now()/1000-serverTime;
-    if (ageSec>90) return;
-    if ((msg.k==="hi" || msg.k==="priv-hi" || msg.k==="priv-announce") && ageSec>45) return;
+    if (ageSec>600) return;
+    if ((msg.k==="hi" || msg.k==="priv-hi" || msg.k==="priv-announce") && ageSec>540) return;
+    if (msg.k==="bye" && ageSec>120) return;
+    seenAt=Math.min(Date.now(), serverTime*1000);
   }
   var senderId=msg.from||msg.id;
   if (senderId && senderId!==sig.myId){
@@ -9039,7 +9219,7 @@ function sigOnBrokerMessage(topic, payload, via, serverTime){
     /* descoberta de mesa privada anda pelo lobby (v26) */
     if (msg.k==="priv-hello" || msg.k==="priv-announce" ||
         msg.k==="priv-hi" || msg.k==="priv-busy"){ sigOnPriv(null, msg); return; }
-    if (sig.presence.ingest(msg, Date.now())) sigRenderSoon();
+    if (sig.presence.ingest(msg, seenAt, presenceTtl)) sigRenderSoon();
     return;
   }
   if (topic===sigInboxTopic(sig.myId)){ sigOnInbox(msg); return; }
@@ -9456,7 +9636,7 @@ function sigPrivSearchStart(){
                   startedAt:Date.now(), statusStage:0};
   sigSubscribe([sigPrivTopic(code)]); /* reserva para host ainda na v25 */
   sigPrunePrivTopics();
-  sigNtfyPollLookback(120); /* anúncio do host pode já estar guardado no 443 */
+  sigNtfyPollLookback(300); /* anúncio do host pode já estar guardado no 443 */
   sigSetPrivStatus("Procurando a mesa do código "+code+" pelos dois canais do lobby… em rede móvel pode levar alguns segundos (procuro por até 45s, repetindo o pedido).","");
   function hello(){
     if (!sig.privSearch || sig.privSearch.state!=="searching") return;
@@ -9464,12 +9644,12 @@ function sigPrivSearchStart(){
        se o host já apareceu no anúncio, direto na caixa dele —
        sempre pelos dois canais, para atravessar entre redes */
     sigPublish(SIG_LOBBY_TOPIC,
-      {k:"priv-hello", from:sig.myId, ph:sig.privSearch.ph}, {ntfyMinInterval:5000});
+      {k:"priv-hello", from:sig.myId, ph:sig.privSearch.ph}, {ntfyMinInterval:30000});
     sigPublish(sigPrivTopic(code),
-      {k:"priv-hello", from:sig.myId, ph:sig.privSearch.ph}, {ntfyMinInterval:9000});
+      {k:"priv-hello", from:sig.myId, ph:sig.privSearch.ph}, {ntfyMinInterval:60000});
     if (sig.privSearch.hostId)
       sigPublish(sigInboxTopic(sig.privSearch.hostId),
-        {k:"priv-hello", from:sig.myId, ph:sig.privSearch.ph}, {ntfyMinInterval:6000});
+        {k:"priv-hello", from:sig.myId, ph:sig.privSearch.ph}, {ntfyMinInterval:30000});
     /* status honesto conforme o tempo passa */
     var elapsed=Date.now()-sig.privSearch.startedAt;
     var stage=elapsed>=30000?2:(elapsed>=15000?1:0);
@@ -9490,7 +9670,7 @@ function sigPrivSearchStart(){
     if (sig.privSearch && sig.privSearch.state==="searching"){
       sig.privSearch.state="notfound";
       if (sig.privSearch.helloTimer){ clearInterval(sig.privSearch.helloTimer); sig.privSearch.helloTimer=null; }
-      sigSetPrivStatus("Não achei nenhuma mesa aberta com esse código em 45s de procura pelos dois canais. Confira as letras, se o host mantém o jogo aberto na mesa privada e se os dois aparelhos estão na mesma versão (v26) — o diagnóstico de canais logo abaixo ajuda a comparar os dois.","err");
+      sigSetPrivStatus("Não achei nenhuma mesa aberta com esse código em 45s de procura pelos dois canais. Confira as letras, se o host mantém o jogo aberto na mesa privada e se os dois aparelhos estão na mesma versão (v27) — o diagnóstico de canais logo abaixo ajuda a comparar os dois.","err");
       sigRender();
     }
   }, 45000);
@@ -9577,10 +9757,83 @@ function sigClassName(cls){
    comparar os dois aparelhos): status do lobby, área do
    código privado e painel do host da mesa privada */
 function sigDiagHTML(){
+  var brokers=sig.brokers.map(function(b){
+    return sigBrokerName(SIG_BROKERS[b.brokerIdx])+" "+(b.online?"✓":(b.ws?"…":"✗"));
+  }).join(" · ");
+  var backoffLeft=Math.ceil((sig.ntfyBackoffUntil-Date.now())/1000);
+  var ntfyNote=backoffLeft>0
+    ? " (limite da rede — aguardando "+backoffLeft+"s)"
+    : (sig.lastNtfyStatus? " (última publicação: HTTP "+sig.lastNtfyStatus+")" : "");
   return '<div style="margin-top:6px;font-size:12px;opacity:.75">Canais do lobby: MQTT '+
-    (sig.mqttOnline?"✓ conectado":"✗ sem conexão")+" · canal 443 "+
-    (sig.ntfyOnline?"✓ conectado":"✗ sem conexão")+" · leitura reserva "+
-    (sigNtfyPollAlive()?"✓ ativa":"✗ inativa")+"</div>";
+    (brokers||"✗ sem conexão")+" · canal 443 "+
+    (sig.ntfyOnline?"✓ conectado":"✗ sem conexão")+ntfyNote+" · leitura reserva "+
+    (sigNtfyPollAlive()?"✓ ativa":"✗ inativa")+
+    " · jogadores vistos: "+sig.presence.count()+
+    " · meu aparelho: "+esc(sig.myId.slice(0,6))+"</div>";
+}
+/* ---------- botão Testar conexão do lobby (v27) ----------
+   Publica uma mensagem de teste nos dois canais e mostra, por
+   canal, se publicou e se leu a própria mensagem de volta —
+   dá para fotografar nos dois aparelhos e comparar. */
+function sigTestLobby(){
+  ensureAudio();
+  sigEnsureStarted();
+  var id=sigNewId().slice(0,8);
+  sig.test={id:id, startedAt:Date.now(), mqttEcho:{}, ntfyEcho:false,
+            ntfyStatus:null, done:false};
+  var payload=JSON.stringify({k:"ping-test", from:sig.myId, testId:id,
+                              _mid:sig.myId+"-test-"+id});
+  sigMqttPublishAll(SIG_LOBBY_TOPIC, payload);
+  sigNtfyPost(SIG_LOBBY_TOPIC, payload, false).then(function(st){
+    if (sig.test && sig.test.id===id){ sig.test.ntfyStatus=st; sigRenderTest(); }
+  });
+  sigAnnounceNow(true);
+  sigNtfyPollLookback(300);
+  setTimeout(function(){ if (sig.started) sigScheduleNtfyPoll(0); }, 3500);
+  setTimeout(function(){
+    if (sig.test && sig.test.id===id){ sig.test.done=true; sigRenderTest(); }
+  }, 12000);
+  sigRenderTest();
+}
+function sigRenderTest(){
+  var box=netEl("sigTestResult");
+  if (!box) return;
+  var t=sig.test, html="";
+  if (t){
+    var when=new Date(t.startedAt);
+    var hh=("0"+when.getHours()).slice(-2), mm=("0"+when.getMinutes()).slice(-2),
+        ss=("0"+when.getSeconds()).slice(-2);
+    var brokerLines=sig.brokers.map(function(b){
+      var name=sigBrokerName(SIG_BROKERS[b.brokerIdx]);
+      var echo=!!t.mqttEcho[name];
+      return "<div>MQTT "+esc(name)+": "+(b.online?"✓ conectado":"✗ sem conexão")+
+        " · eco da minha mensagem: "+(echo?"✓ recebido":(t.done?"✗ não voltou":"… aguardando"))+"</div>";
+    }).join("");
+    var anyMqttEcho=Object.keys(t.mqttEcho).length>0;
+    var ntfyPub=(t.ntfyStatus===null) ? "… publicando"
+      : (t.ntfyStatus>=200 && t.ntfyStatus<300) ? "✓ publicado (HTTP "+t.ntfyStatus+")"
+      : (t.ntfyStatus===429) ? "✗ limite da rede estourado (HTTP 429) — a cota do canal 443 é por rede; o MQTT acima é o caminho principal"
+      : (t.ntfyStatus===0) ? "✗ sem resposta legível"
+      : "✗ HTTP "+t.ntfyStatus;
+    var players=sig.presence.players();
+    var names=players.map(function(pl){ return esc(pl.name); }).join(", ");
+    var verdict=(anyMqttEcho || t.ntfyEcho)
+      ? "Este aparelho <b>publica e recebe</b> pelo lobby. Outro aparelho também na <b>v27</b>, com a aba Online aberta, tem que aparecer na lista em poucos segundos."
+      : (t.done
+        ? "Nenhum eco voltou ainda — esta rede está bloqueando ou limitando os canais do lobby neste aparelho. Tente trocar de rede (Wi-Fi ↔ dados móveis) e testar de novo."
+        : "Testando… aguarde alguns segundos.");
+    html='<div class="net-status show '+(anyMqttEcho||t.ntfyEcho?"ok":"")+'" style="margin-top:10px">'+
+      "<b>Teste do lobby — v27</b> · aparelho "+esc(sig.myId.slice(0,6))+
+      " · "+hh+":"+mm+":"+ss+
+      brokerLines+
+      "<div>Canal 443: "+ntfyPub+" · eco da minha mensagem: "+
+        (t.ntfyEcho?"✓ recebido":(t.done?"✗ não voltou":"… aguardando"))+
+        " · leitura reserva: "+(sigNtfyPollAlive()?"✓ ativa":"✗ inativa")+"</div>"+
+      "<div>Jogadores vistos agora (além de você): <b>"+players.length+"</b>"+
+        (names? " — "+names : "")+"</div>"+
+      "<div style=\"margin-top:6px\">"+verdict+"</div></div>";
+  }
+  if (box.innerHTML!==html) box.innerHTML=html;
 }
 function sigRender(){
   var statusBox=netEl("sigStatus");
@@ -9707,6 +9960,7 @@ function sigRender(){
   }
   sigRenderHostPanel();
   sigRenderPriv();
+  sigRenderTest();
 }
 function sigRenderHostPanel(){
   var box=netEl("sigHostPanel");
@@ -9821,6 +10075,8 @@ function sigRenderPriv(){
       if (btn) btn.textContent=sig.visPrivate?"Criar mesa privada (código curto)":"Criar mesa pública";
     });
   });
+  var testBtn=netEl("btnSigTest");
+  if (testBtn) testBtn.addEventListener("click", sigTestLobby);
   var search=netEl("btnSigPrivSearch");
   if (search) search.addEventListener("click", sigPrivSearchStart);
   var codeInput=netEl("sigPrivCode");
